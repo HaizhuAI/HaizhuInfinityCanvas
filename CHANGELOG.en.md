@@ -4,7 +4,7 @@ Release notes in English. The Chinese notes are in [CHANGELOG.md](./CHANGELOG.md
 
 From 1.0.0-rc.9 on, every entry is a full translation of the Chinese one. Earlier versions are summarised under [Earlier versions](#earlier-versions-summary).
 
-## [1.0.0-rc.21] — 2026-11-15 (release candidate)
+## [1.0.0-rc.21] — 2026-11-15 (release candidate, published as a pre-release: installers, server package and Docker image `1.0.0-rc.21` / `:rc`)
 
 "Canvas experience": as you asked, I read the source of [BeefTV](https://github.com/glanderness/BeefTV), another AI infinite canvas, and analysed its structure, framework and canvas interactions (see the [research report](./docs/00-research/07-beeftv.md)). BeefTV now uses a source-available licence that requires permission for resale and hosted services, so this version **borrows ideas only: no code, styles or assets were copied**. Its code was not run either (this session's safety settings do not allow running downloaded projects); the interface notes come from its component code and documentation. The gaps were all in the canvas itself:
 - a broken canvas could not be taken back to an earlier state;
