@@ -300,6 +300,9 @@ export interface State {
   /** 版本记录 (rc.21): the panel, and going back to a kept version (what was there is kept first) */
   historyOpen: boolean
   setHistoryOpen: (o: boolean) => void
+  /** 复核 (rc.22): every result of this node in a grid, tagged 好 / 待定 / 不要 */
+  reviewNode: string | null
+  openReview: (nodeId: string | null) => void
   restoreSnapshot: (sid: string) => Promise<{ backupId: string; restored: { id: string; createdAt: string } } | null>
   /** listen for changes made elsewhere while this page is open */
   watchChanges: () => void
@@ -313,7 +316,7 @@ export const useStore = create<State>((set, get) => ({
   saveState: 'idle', saveFailures: 0, saveBlocked: false, toast: null, settingsOpen: false, runStates: {}, runId: null, pendingRun: null, runQueue: [], storyboardEdit: null, timelineEdit: null, composerOpen: viewPref('composer', false),
   skills: [], palette: { open: false }, assets: [], leftPanel: 'library', lightbox: null, savedPrompts: [],
   versionLists: {}, runNodeIds: [], rightTab: 'inspector', assistantTurns: [], assistantBusy: false,
-  settingsIntent: null, account: null, accounts: false, ffmpegOk: null, maxParallel: 4, pendingCheck: null, focusRequest: null, compareSetup: null, compareView: null, shortcutsOpen: false, projectsOpen: false, historyOpen: false, minimap: viewPref('minimap', true), snap: viewPref('snap', false), canvasTool: canvasToolPref(), gridStyle: gridStylePref(), canUndo: false, canRedo: false,
+  settingsIntent: null, account: null, accounts: false, ffmpegOk: null, maxParallel: 4, pendingCheck: null, focusRequest: null, compareSetup: null, compareView: null, shortcutsOpen: false, projectsOpen: false, historyOpen: false, reviewNode: null, minimap: viewPref('minimap', true), snap: viewPref('snap', false), canvasTool: canvasToolPref(), gridStyle: gridStylePref(), canUndo: false, canRedo: false,
 
   showToast: (text, opts) => {
     const t: Toast = { id: Date.now() + Math.random(), text, tone: opts?.tone, action: opts?.action }
@@ -347,6 +350,7 @@ export const useStore = create<State>((set, get) => ({
   setShortcutsOpen: (o) => set({ shortcutsOpen: o }),
   setProjectsOpen: (o) => set({ projectsOpen: o }),
   setHistoryOpen: (o) => set({ historyOpen: o }),
+  openReview: (nodeId) => set({ reviewNode: nodeId }),
   setCanvasTool: (t) => { setCanvasPref('tool', t); set({ canvasTool: t }) },
   setGridStyle: (g) => { setCanvasPref('grid', g); set({ gridStyle: g }) },
   toggleView: (k) => { const on = !get()[k]; setViewPref(k, on); set({ [k]: on } as Pick<State, 'minimap' | 'snap'>) },
@@ -982,13 +986,16 @@ export const useStore = create<State>((set, get) => ({
           if (next) { set({ runQueue: rest }); setTimeout(() => void get().runNodes(next, false, { confirmed: true, checked: true }), 0) }
           if (e.status === 'error') {
             const { runStates, nodes } = get()
+            const nameOf = (n: CanvasNode) => n.data.label ?? NODE_TYPE_MAP[n.type ?? '']?.label ?? '节点'
             const failed = nodes.filter((n) => runStates[n.id]?.status === 'error')
-            const firstFailed = failed[0]
-            const name = firstFailed ? firstFailed.data.label ?? NODE_TYPE_MAP[firstFailed.type ?? '']?.label ?? '节点' : ''
-            get().showToast(failed.length > 1 ? `运行结束：${failed.length} 个节点失败` : `运行结束：「${name}」失败`, {
-              tone: 'error',
-              action: firstFailed ? { label: '查看原因', run: () => get().focusNode(firstFailed.id) } : undefined,
-            })
+            // a node that ran once per batch entry may have finished with some entries failed
+            const partial = nodes.filter((n) => runStates[n.id]?.status !== 'error' && (runStates[n.id]?.batch?.failed.length ?? 0) > 0)
+            const first = failed[0] ?? partial[0]
+            const text = failed.length > 1 ? `运行结束：${failed.length} 个节点失败`
+              : failed[0] ? `运行结束：「${nameOf(failed[0])}」失败`
+              : partial[0] ? `运行结束：「${nameOf(partial[0])}」有 ${runStates[partial[0].id]!.batch!.failed.length} 条没有成功，其余已完成`
+              : '运行结束：有节点没有成功'
+            get().showToast(text, { tone: 'error', action: first ? { label: '查看原因', run: () => get().focusNode(first.id) } : undefined })
           }
           const offer = refOffer
           refOffer = null

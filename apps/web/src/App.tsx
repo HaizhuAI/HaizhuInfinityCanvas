@@ -21,6 +21,7 @@ import { Assistant } from './Assistant'
 import { CompareSetup, CompareView } from './Compare'
 import { Projects } from './Projects'
 import { CanvasHistory } from './CanvasHistory'
+import { Review } from './Review'
 import { Assets, Library, PromptLibrary } from './LeftPanel'
 import { enterMenu, enterOverlay } from './motion'
 import { Settings } from './Settings'
@@ -36,7 +37,7 @@ export const APP_VERSION = 'v1.0.0-rc.21'
 
 const nodeTypes = {
   ...Object.fromEntries(
-    ['text', 'image', 'video', 'audio', 'subject', 'llm', 'vlm', 'image-gen', 'video-gen', 'tts', 'image-reverse', 'video-reverse', 'director', 'preview', 'export'].map((t) => [t, HzcNode]),
+    ['text', 'image', 'video', 'audio', 'subject', 'batch', 'llm', 'vlm', 'image-gen', 'video-gen', 'tts', 'image-reverse', 'video-reverse', 'director', 'preview', 'export'].map((t) => [t, HzcNode]),
   ),
   group: GroupNode,
 }
@@ -56,22 +57,31 @@ function ConfirmRun() {
   const { estimate } = pending
   const calls = estimate.items.filter((i) => !i.cached)
   const reused = estimate.items.length - calls.length
+  // a node that runs once per batch entry makes (entries − reused) × variations calls
+  const timesOf = (i: (typeof calls)[number]) => (i.batch ? i.batch.items - i.batch.cached : 1) * (i.count ?? 1)
+  const total = calls.reduce((n, i) => n + timesOf(i), 0)
+  const reusedEntries = calls.reduce((n, i) => n + (i.batch?.cached ?? 0), 0)
+  const over = calls.filter((i) => i.batch?.over)
   const totals = Object.entries(estimate.totals)
   return (
     <div className="modal-back" ref={backRef} onMouseDown={(e) => { if (e.target === e.currentTarget) dismiss() }}>
       <div className="modal confirm" ref={panelRef} role="dialog" aria-label="确认运行">
         <div className="modal-head"><h2>确认运行</h2><button className="btn icon ghost" onClick={dismiss} aria-label="关闭"><X /></button></div>
         <div className="pane">
-          <div className="muted">本次将调用 {calls.length} 次模型服务{reused > 0 ? `，另有 ${reused} 个节点复用已有结果（不再计费）` : ''}。</div>
+          <div className="muted" data-testid="estimate-summary">本次将调用 {total} 次模型服务{reused > 0 ? `，另有 ${reused} 个节点复用已有结果（不再计费）` : ''}{reusedEntries > 0 ? `，批量中 ${reusedEntries} 条复用已有结果` : ''}。</div>
           <div className="est-list">
             {calls.map((i) => (
               <div className="est-row" key={i.nodeId}>
-                <div className="txt"><div className="nm">{i.label}</div><div className="ds">{i.profileName ?? '未绑定模型'}{i.generative ? ' · 生成类调用' : ''}</div></div>
+                <div className="txt"><div className="nm">{i.label}</div><div className="ds">{i.profileName ?? '未绑定模型'}{i.generative ? ' · 生成类调用' : ''}
+                  {i.batch && !i.batch.over && <span className="est-batch" data-testid="estimate-batch"> · 批量 {i.batch.items} 条{i.batch.cached ? `（复用 ${i.batch.cached}）` : ''}{(i.count ?? 1) > 1 ? ` × 每条 ${i.count} 个` : ''} = {timesOf(i)} 次</span>}
+                  {i.batch?.over && <span className="est-over"> · 批量组合超过单次上限，不会运行</span>}
+                </div></div>
                 <span className="price">{i.cost ? fmt(i.cost.amount, i.cost.currency) : '未设置单价'}</span>
               </div>
             ))}
           </div>
           <div className="est-total"><span>预估费用</span><span className="num" data-testid="estimate-total">{totals.length ? totals.map(([c, n]) => fmt(n, c)).join(' + ') : '—'}</span></div>
+          {over.length > 0 && <div className="err" style={{ marginTop: 8 }} data-testid="estimate-over">「{over.map((i) => i.label).join('」「')}」的批量组合超过单次上限：减少条目、调低批量节点的「每次最多」，或在属性面板改用「配对」。其余节点照常运行。</div>}
           {estimate.unpriced > 0 && <div className="hint" style={{ marginTop: 8 }}><Info aria-hidden="true" />{estimate.unpriced} 次调用未设置单价，可在「设置 → 模型档案」为模型填写每次调用的费用。</div>}
         </div>
         <div className="foot">
@@ -557,7 +567,7 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       const st = useStore.getState()
       const editing = !!(e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')
-      const overlay = st.settingsOpen || st.palette.open || !!st.pendingRun || !!st.pendingCheck || st.shortcutsOpen || !!st.lightbox || st.projectsOpen || st.historyOpen || !!st.compareSetup || !!st.compareView || !!st.storyboardEdit || !!st.timelineEdit
+      const overlay = st.settingsOpen || st.palette.open || !!st.pendingRun || !!st.pendingCheck || st.shortcutsOpen || !!st.lightbox || st.projectsOpen || st.historyOpen || !!st.compareSetup || !!st.compareView || !!st.storyboardEdit || !!st.timelineEdit || !!st.reviewNode
       const mod = e.metaKey || e.ctrlKey
       if (mod && e.key === 'Enter' && !overlay) { e.preventDefault(); if (!st.runId && st.nodes.length) void st.runNodes(); return }
       if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); void st.save().then(() => { if (useStore.getState().saveState === 'saved') st.showToast('已保存') }); return }
@@ -571,6 +581,13 @@ export function App() {
         return
       }
       if (e.key === '?' && !mod) { e.preventDefault(); st.setShortcutsOpen(true); return }
+      // R: 复核 the selected node's results (rc.22)
+      if ((e.key === 'r' || e.key === 'R') && !mod && !e.shiftKey) {
+        const sel = st.nodes.filter((n) => n.selected && !isGroup(n))
+        if (sel.length === 1 && st.runStates[sel[0]!.id]?.outputs) { e.preventDefault(); st.openReview(sel[0]!.id) }
+        else if (sel.length === 1) st.showToast('这个节点还没有结果：运行后再复核')
+        return
+      }
       if (!mod && !e.shiftKey && (e.key === 'v' || e.key === 'V' || e.key === 'h' || e.key === 'H')) {
         const t = e.key.toLowerCase() === 'v' ? 'select' : 'hand'
         if (st.canvasTool !== t) { st.setCanvasTool(t); st.showToast(t === 'select' ? '选择：拖动空白处框选（按住空格拖动画布）' : '抓手：拖动空白处移动画布（Shift 拖动框选）') }
@@ -610,7 +627,7 @@ export function App() {
       if (!dir || e.metaKey || e.ctrlKey || e.altKey) return
       const st = useStore.getState()
       if ((e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"], .assistant, .lpanel, [role="menu"]')) return
-      if (st.settingsOpen || st.palette.open || st.pendingRun || st.pendingCheck || st.shortcutsOpen || st.lightbox || st.projectsOpen || st.historyOpen || st.compareSetup || st.compareView || st.storyboardEdit || st.timelineEdit) return
+      if (st.settingsOpen || st.palette.open || st.pendingRun || st.pendingCheck || st.shortcutsOpen || st.lightbox || st.projectsOpen || st.historyOpen || st.compareSetup || st.compareView || st.storyboardEdit || st.timelineEdit || st.reviewNode) return
       const step = st.snap ? 24 : e.shiftKey ? 10 : 1
       if (st.nudge(dir[0] * step, dir[1] * step)) { e.preventDefault(); e.stopPropagation() }
     }
@@ -659,6 +676,7 @@ export function App() {
         <CompareView />
         <StoryboardTable />
         <Timeline />
+        <Review />
         <ToastView />
       </div>
     </>

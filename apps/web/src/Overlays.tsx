@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useReactFlow } from '@xyflow/react'
-import { BookmarkPlus, BoxSelect, Clapperboard, CircleAlert, Group as GroupIcon, Ungroup, ClipboardPaste, Copy, CopyPlus, Crosshair, Download, GitCompareArrows, Keyboard, LayoutDashboard, Info, Maximize, Play, Plus, Trash, Undo2, X } from 'lucide-react'
+import { BookmarkPlus, BoxSelect, Clapperboard, CircleAlert, Group as GroupIcon, Ungroup, ClipboardPaste, Copy, CopyPlus, Crosshair, Download, GitCompareArrows, Keyboard, LayoutDashboard, Info, Maximize, Play, Plus, Tags, Trash, Undo2, X } from 'lucide-react'
 import { tidyCanvas } from './Chrome'
 import { canPaste, copySelection, duplicateSelection, paste } from './clipboard'
 import { undo } from './history'
@@ -134,8 +134,8 @@ function PreflightBody() {
 
 const SHORTCUTS: [string, [string, string[]][]][] = [
   ['添加与编辑', [['快速添加 / 查找节点', ['/']], ['在某处添加', ['双击空白处']], ['从连线添加', ['连线拖到空白处']], ['撤销', [MOD, 'Z']], ['重做', [MOD, 'Shift', 'Z']], ['复制 / 粘贴', [MOD, 'C', '/', 'V']], ['创建副本', [MOD, 'D']], ['拖动复制', ['Alt', '拖动']], ['全选', [MOD, 'A']], ['取消选择', ['Esc']], ['微移选中 1px', ['←', '↑', '→', '↓']], ['微移 10px', ['Shift', '方向键']], ['删除选中', ['Delete']], ['保存', [MOD, 'S']]]],
-  ['运行与结果', [['运行全部', [MOD, 'Enter']], ['运行选中的节点', ['Enter']], ['运行单个节点', ['节点上的 ▶']], ['生成栏：生成 / 换行', ['Enter', '/', 'Shift Enter']], ['选用多个结果中的一个', ['悬停 →「选用」']], ['从最后一帧接着生成', ['悬停视频 → ⏭']], ['切换版本', ['节点上的 ‹ ›']], ['预览中切换版本', ['←', '/', '→']], ['拖出结果', ['悬停 → 拖动 ⠿']], ['多模型对比', ['右键节点']], ['并排比较结果', ['选中 2–4 个 → 右键']], ['画布助手', ['顶栏「助手」']]]],
-  ['画布', [['适应画布', ['Shift', '1']], ['放大查看选中', ['F']], ['整理画布（选中 2 个以上只整理所选）', ['工具条 ▦']], ['选择工具：拖动空白处框选', ['V']], ['抓手工具：拖动空白处平移', ['H']], ['平移（任何工具）', ['空格', '拖动', '/', '中键']], ['缩放', [MOD, '滚轮']], ['框选（抓手工具）', ['Shift', '拖动']], ['多选', [MOD, '点击']], ['对齐、等距、分组', ['选中 2 个以上 → 上方工具条']]]],
+  ['运行与结果', [['运行全部', [MOD, 'Enter']], ['运行选中的节点', ['Enter']], ['运行单个节点', ['节点上的 ▶']], ['生成栏：生成 / 换行', ['Enter', '/', 'Shift Enter']], ['选用多个结果中的一个', ['悬停 →「选用」']], ['从最后一帧接着生成', ['悬停视频 → ⏭']], ['切换版本', ['节点上的 ‹ ›']], ['预览中切换版本', ['←', '/', '→']], ['拖出结果', ['悬停 → 拖动 ⠿']], ['复核：网格看全部结果、打标签、选用', ['R']], ['复核中：好 / 待定 / 不要', ['1', '2', '3']], ['多模型对比', ['右键节点']], ['并排比较结果', ['选中 2–4 个 → 右键']], ['画布助手', ['顶栏「助手」']]]],
+  ['画布', [['适应画布', ['Shift', '1']], ['放大查看选中', ['F']], ['整理画布（选中 2 个以上只整理所选）', ['工具条 ▦']], ['选择工具：拖动空白处框选', ['V']], ['抓手工具：拖动空白处平移', ['H']], ['平移（任何工具）', ['空格', '拖动', '/', '中键']], ['缩放', [MOD, '滚轮']], ['框选（抓手工具）', ['Shift', '拖动']], ['多选', [MOD, '点击']], ['对齐、等距、分组', ['选中 2 个以上 → 上方工具条']], ['批量：每条运行一次', ['/ 搜「批量」']]]],
   ['其他', [['版本记录：回到之前的画布', ['顶栏 ⟲']], ['预览视频', ['鼠标停在视频上']], ['粘贴图片 / 视频', [MOD, 'V']], ['拖入文件', ['拖到画布上']], ['右键菜单', ['右键']], ['关闭弹窗', ['Esc']], ['快捷键', ['?']]]],
 ]
 
@@ -215,7 +215,7 @@ export function CanvasHelpers() {
       if (e.metaKey || e.ctrlKey || e.altKey) return
       if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return
       const st = useStore.getState()
-      if (st.settingsOpen || st.palette.open || st.pendingCheck || st.pendingRun || st.shortcutsOpen || st.projectsOpen || st.historyOpen || st.lightbox || st.compareSetup || st.compareView) return
+      if (st.settingsOpen || st.palette.open || st.pendingCheck || st.pendingRun || st.shortcutsOpen || st.projectsOpen || st.historyOpen || st.lightbox || st.compareSetup || st.compareView || st.reviewNode) return
       if (e.shiftKey && (e.code === 'Digit1' || e.key === '!')) { e.preventDefault(); void fitView({ padding: 0.2, maxZoom: 1, duration: 300 }); return }
       if (!e.shiftKey && e.key.toLowerCase() === 'f') {
         // zoom to the selection (or everything)
@@ -268,6 +268,7 @@ export function ContextMenu({ menu, onClose }: { menu: NonNullable<CtxMenu>; onC
             ? item('运行这一组', Play, () => void st.runNodes(st.groupMemberIds(target.id)), undefined, { testid: 'ctx-run' })
             : item(selected.length > 1 ? `运行这 ${selected.length} 个节点` : '运行到这里', Play, () => void st.runNodes(selected.length ? selected.filter((n) => !isGroup(n)).map((n) => n.id) : [menu.nodeId!]), undefined, { testid: 'ctx-run' })}
           {canCompare && item(group ? '再加一个模型对比…' : '多模型对比…', GitCompareArrows, () => st.openCompareSetup(menu.nodeId!), undefined, { testid: 'ctx-compare' })}
+          {target && !isGroup(target) && selected.length <= 1 && st.runStates[target.id]?.outputs && item('复核结果…', Tags, () => st.openReview(target.id), 'R', { testid: 'ctx-review' })}
           {groupIds.length >= 2 && item('并排查看对比', GitCompareArrows, () => st.openCompareView(groupIds), undefined, { testid: 'ctx-compare-group' })}
           {canView && item(`并排比较这 ${selected.length} 个结果`, GitCompareArrows, () => st.openCompareView(selected.map((n) => n.id)), undefined, { testid: 'ctx-compare-view' })}
           <div className="menu-sep" />

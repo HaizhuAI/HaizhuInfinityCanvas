@@ -1,13 +1,14 @@
 import { useReactFlow } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
-import { Download, GitCompareArrows, Info, LayoutGrid, MousePointerClick, PanelRightClose, Play, RefreshCw, Subtitles, TriangleExclamationPoint } from 'lucide-react'
+import { Download, GitCompareArrows, Info, Layers, LayoutGrid, MousePointerClick, Tags, PanelRightClose, Play, RefreshCw, Subtitles, TriangleExclamationPoint } from 'lucide-react'
 import {
   ASPECT_RATIOS, NODE_TYPE_MAP, REVERSE_LANGS, REVERSE_STYLES, REVERSE_STYLE_LABEL, VARIATION_COUNTS, durationOptions, videoCaps, type PortValue,
-  GROUP_TYPE,
+  GROUP_TYPE, BATCH_JOINS, BATCH_JOIN_HINT, BATCH_JOIN_LABEL, MAX_BATCH_RUNS, batchJoin,
 } from '@hzc/core'
 import { assetUrl } from './api'
 import { ErrorBox, FileCard, RUNNABLE, StatusPill, Values } from './CanvasNode'
 import { VersionStrip } from './Versions'
+import { useBatchShape } from './Batch'
 import { CATEGORY_COLOR, KIND_LABEL, NODE_ICON } from './icons'
 import { useStore, type CanvasNode } from './store'
 import { VOICE_HINT } from './presets'
@@ -70,6 +71,32 @@ function GenPrompt({ node, kind }: { node: CanvasNode; kind: 'image' | 'video' }
       <PromptOptimizer kind={kind} targetProfileId={node.data.profileId} prompt={prompt} fromImage={kind === 'video' && fromImage} imageIds={imageIds}
         disabledReason={blocked} onApply={(t) => setNodeData(viaText ? src.id! : node.id, { text: t })} />
     </div>
+  )
+}
+
+/** 批量 (rc.22): this node runs once per entry; with two batches meeting here, crossed or paired */
+function BatchSection({ id, params }: { id: string; params: Record<string, unknown> | undefined }) {
+  const shape = useBatchShape(id)
+  const setNodeParam = useStore((s) => s.setNodeParam)
+  if (!shape) return null
+  const join = batchJoin(params)
+  return (
+    <section className="insp-sec" data-testid="insp-batch">
+      <h3>批量</h3>
+      <div className={shape.runs < 0 ? 'err' : 'hint'}>{shape.runs < 0
+        ? `批量组合超过单次上限 ${MAX_BATCH_RUNS} 次，这个节点不会运行：减少条目、调低批量节点的「每次最多」${shape.axes > 1 ? '，或改用配对' : ''}`
+        : <><Layers aria-hidden="true" /><span>每条运行一次，共 {shape.runs} 次；每条的结果分别缓存，改动或新增的条目才会重新运行</span></>}</div>
+      {shape.axes > 1 && (
+        <>
+          <div className="seg2 sm" role="radiogroup" aria-label="两个批量如何组合" style={{ marginTop: 8 }}>
+            {BATCH_JOINS.map((j) => (
+              <button type="button" key={j} role="radio" aria-checked={join === j} className={join === j ? 'on' : ''} onClick={() => setNodeParam(id, 'batchJoin', j === 'cross' ? undefined : j)} data-testid={`batch-join-${j}`}>{BATCH_JOIN_LABEL[j]}</button>
+            ))}
+          </div>
+          <div className="hint" style={{ marginTop: 6 }}><Info aria-hidden="true" /><span>{BATCH_JOIN_HINT[join]}</span></div>
+        </>
+      )}
+    </section>
   )
 }
 
@@ -364,6 +391,8 @@ export function Inspector({ onClose }: { onClose: () => void }) {
           </section>
         )}
 
+        {def.category !== 'input' && <BatchSection id={node.id} params={node.data.params} />}
+
         {HAS_PARAMS.has(def.type) && (
           <section className="insp-sec"><h3>参数</h3><Params node={node} /></section>
         )}
@@ -416,6 +445,9 @@ export function Inspector({ onClose }: { onClose: () => void }) {
                 : null
             })()}
             <VersionStrip nodeId={node.id} />
+            {(shown.length > 1 || (runState?.versions ?? 0) > 1) && (
+              <button className="btn sm block" style={{ marginTop: 8 }} onClick={() => useStore.getState().openReview(node.id)} data-testid="insp-review"><Tags />复核全部结果（R）</button>
+            )}
           </section>
         )}
 

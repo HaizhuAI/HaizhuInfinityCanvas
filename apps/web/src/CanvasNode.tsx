@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Handle, Position, useReactFlow, type NodeProps } from '@xyflow/react'
-import { Ban, Film, Images, ScrollText, Star, Check, CircleCheck, CircleExclamationPoint, Clock, Copy, Download, Expand, FileArchive, GripVertical, Image as ImageIcon, Info, LayoutGrid, Play, Plus, Scissors, StepForward, WandSparkles, Table2, TriangleExclamationPoint, Upload, Video, X } from 'lucide-react'
+import { Ban, Film, Images, ScrollText, Star, Tags, Check, CircleCheck, CircleExclamationPoint, Clock, Copy, Download, Expand, FileArchive, GripVertical, Image as ImageIcon, Info, LayoutGrid, Play, Plus, Scissors, StepForward, WandSparkles, Table2, TriangleExclamationPoint, Upload, Video, X } from 'lucide-react'
 import { DND_MIME, readDrag, startDrag } from './dnd'
-import { MAX_SUBJECT_IMAGES, NODE_TYPE_MAP, REF_LOOK_LABEL, REF_LOOKS, SUBJECT_KIND_LABEL, SUBJECT_KINDS, type RefLook, type ModelKind, type NodeStatus, type PortValue, type Shot, type SubjectKind } from '@hzc/core'
+import { BATCH_PORT, batchContents, MAX_SUBJECT_IMAGES, NODE_TYPE_MAP, REF_LOOK_LABEL, REF_LOOKS, SUBJECT_KIND_LABEL, SUBJECT_KINDS, type RefLook, type ModelKind, type NodeStatus, type PortValue, type Shot, type SubjectKind } from '@hzc/core'
 import { api, assetUrl } from './api'
 import { ASPECT_CSS, CATEGORY_COLOR, KIND_LABEL, NODE_ICON, PORT_COLOR, PORT_LABEL } from './icons'
 import { enterNode, successPulse } from './motion'
@@ -11,6 +11,7 @@ import { CompareBar } from './Compare'
 import { useStore, type CanvasNode, type CanvasNodeData } from './store'
 import { MentionTextarea } from './Mentions'
 import { useHoverPreview } from './hoverPreview'
+import { BatchBody, BatchChip, BatchFailed, groupByEntry, untag } from './Batch'
 
 export const STATUS: Record<NodeStatus, { label: string; Icon?: typeof Check }> = {
   idle: { label: '' },
@@ -72,19 +73,21 @@ export function FileCard({ v, hint }: { v: FileValue; hint?: string }) {
 }
 
 function MediaView({ v, name, nodeId, onPick, canContinue }: { v: MediaValue; name?: string; nodeId?: string; onPick?: () => void; canContinue?: boolean }) {
+  const caption = v.batch?.label
   const openLightbox = useStore((s) => s.openLightbox)
   const continueFrom = useStore((s) => s.continueFromLastFrame)
   const splitting = useStore((s) => s.splitting)
   const busy = useStore((s) => s.runId !== null)
   const { hoverProps, videoProps } = useHoverPreview()
   const url = assetUrl(v.assetId)
-  if (v.type === 'audio') return <div className="nmedia audio"><audio className="nodrag" src={url} controls preload="metadata" data-testid="out-audio" /></div>
+  if (v.type === 'audio') return <div className="nmedia audio">{caption && <span className="bcap static" title={caption}>{caption}</span>}<audio className="nodrag" src={url} controls preload="metadata" data-testid="out-audio" /></div>
   const open = () => openLightbox({ assetId: v.assetId, mime: v.mime, name, nodeId })
   // drag the result onto the canvas (a new input node) or onto another media node
   const drag = (e: React.DragEvent) => { e.stopPropagation(); startDrag(e, { type: v.type, assetId: v.assetId, mime: v.mime, name: name ? `${name}（结果）` : undefined }) }
   return (
     <div className="nmedia" onDoubleClick={open} {...(v.type === 'video' ? hoverProps : {})}>
-      {v.type === 'image' ? <img className="media" src={url} alt={name ?? '图片'} draggable={false} loading="lazy" decoding="async" /> : <video className="media nodrag" src={url} controls preload="metadata" playsInline {...videoProps} />}
+      {v.type === 'image' ? <img className="media" src={url} alt={caption ?? name ?? '图片'} draggable={false} loading="lazy" decoding="async" /> : <video className="media nodrag" src={url} controls preload="metadata" playsInline {...videoProps} />}
+      {caption && <span className="bcap" title={caption} data-testid="batch-caption">{caption}</span>}
       <div className="media-tools">
         <span className="btn xs icon nodrag grip" draggable onDragStart={drag} role="button" tabIndex={-1} aria-label="拖出这个结果" title={`拖到画布上作为新的${v.type === 'image' ? '图片' : '视频'}节点，或拖到另一个${v.type === 'image' ? '图片' : '视频'}节点上替换`} data-testid="drag-result"><GripVertical /></span>
         <button className="btn xs icon nodrag" onClick={open} aria-label="全屏预览" title="全屏预览（双击也可）"><Expand /></button>
@@ -142,6 +145,18 @@ export function ShotList({ title, shots }: { title?: string; shots: Shot[] }) {
 }
 
 export function Values({ vals }: { vals: PortValue[] }) {
+  if (vals.some((v) => v.batch && v.type !== 'image' && v.type !== 'video' && v.type !== 'audio')) {
+    return (
+      <div className="bvals nodrag nowheel" data-testid="batch-values">
+        {groupByEntry(vals).map((g, k) => (
+          <div className="bval" key={k}>
+            <div className="blabel" title={g.label}><span className="bno">{g.i >= 0 ? g.i + 1 : '·'}</span>{g.label || '（无标签）'}</div>
+            <Values vals={g.vals.map(untag)} />
+          </div>
+        ))}
+      </div>
+    )
+  }
   const media = vals.filter((v): v is MediaValue => v.type === 'image' || v.type === 'video' || v.type === 'audio')
   return (
     <>
@@ -358,6 +373,8 @@ export function HzcNode({ id, type, data, selected }: NodeProps<CanvasNode>) {
   const rootRef = useRef<HTMLDivElement>(null)
   const ringRef = useRef<HTMLSpanElement>(null)
   const prevStatus = useRef(runState?.status)
+  // a batch node shows the output port of its kind of entries, and any port that is wired
+  const batchPorts = useStore((s) => (type === 'batch' ? s.edges.filter((e) => e.source === id).map((e) => e.sourceHandle ?? 'out').sort().join(' ') : ''))
 
   useLayoutEffect(() => { enterNode(rootRef.current) }, [])
   const status = runState?.status ?? 'idle'
@@ -375,6 +392,8 @@ export function HzcNode({ id, type, data, selected }: NodeProps<CanvasNode>) {
   const hasStoryboard = (type === 'director' || type === 'video-reverse') && !!shown?.some((v) => v.type === 'storyboard')
   const genKind = type === 'image-gen' ? 'image' : type === 'video-gen' || type === 'export' ? 'video' : undefined
   const media = shown?.filter((v): v is MediaValue => v.type === 'image' || v.type === 'video' || v.type === 'audio') ?? []
+  const batched = media.some((v) => v.batch)
+  const reviewable = !!shown && (shown.length > 1 || (runState?.versions ?? 0) > 1)
 
   function expand() {
     const ids = expandStoryboard(id)
@@ -401,18 +420,20 @@ export function HzcNode({ id, type, data, selected }: NodeProps<CanvasNode>) {
 
       {type !== 'image' && type !== 'video' && type !== 'audio' && (
         <div className="nbody">
+          {def.category !== 'input' && <BatchChip id={id} params={data.params} />}
           {def.modelKind && <ModelChip id={id} kind={def.modelKind} profileId={data.profileId} label={data.label} defLabel={def.label} />}
 
           {genKind && type !== 'export' && (media.length
             ? <div className={`mwrap${media.length > 1 ? ' nmedia multi' : ''}${isRunning ? ' regen' : ''}`}>
                 {media.map((v, i) => <MediaView key={i} v={v} name={data.label} nodeId={id} canContinue={type === 'video-gen' || type === 'export'}
-                  onPick={media.length > 1 && !isRunning ? () => void pickResult(id, i) : undefined} />)}
+                  onPick={media.length > 1 && !isRunning && !batched ? () => void pickResult(id, i) : undefined} />)}
                 {isRunning && <div className="regen-overlay" data-testid="node-progress"><span className="orbit" style={{ '--s': '18px' } as React.CSSProperties} aria-hidden="true" />{runState?.progress ?? '重新生成中…'}</div>}
               </div>
             : <Frame aspect={params.aspect_ratio as string | undefined} kind={genKind} running={isRunning} progress={runState?.progress} />)}
 
           {type === 'text' && <MentionTextarea className="nodrag nowheel" placeholder="写下剧本、创意或提示词…（@ 引用主体）" value={data.text ?? ''} onValue={(v) => useStore.getState().setNodeData(id, { text: v })} />}
           {type === 'subject' && <SubjectBody id={id} data={data} />}
+          {type === 'batch' && <BatchBody id={id} data={data} />}
           {(type === 'image-gen' || type === 'video-gen') && <OwnText id={id} port="prompt" text={data.text} rows={3} testid="gen-prompt" mentions placeholder={type === 'video-gen' ? '画面、主体动作与运镜…（@ 引用主体）' : '描述你想生成的画面…（@ 引用主体）'} />}
           {type === 'tts' && <OwnText id={id} port="in" text={data.text} rows={3} testid="tts-text" placeholder="要朗读的台词或旁白…" />}
           {type === 'director' && <OwnText id={id} port="in" text={data.text} rows={3} testid="director-idea" mentions placeholder="一句创意、一段故事或完整剧本…" />}
@@ -421,6 +442,7 @@ export function HzcNode({ id, type, data, selected }: NodeProps<CanvasNode>) {
 
           {!genKind && isRunning && runState?.progress && <div className="progress" data-testid="node-progress"><span className="orbit" style={{ '--s': '13px' } as React.CSSProperties} aria-hidden="true" />{runState.progress}</div>}
           {runState?.error && <ErrorBox nodeId={id} error={runState.error} kind={def.modelKind} />}
+          {!isRunning && <BatchFailed info={runState?.batch} />}
           {shown && shown.length > 0 && !(genKind && type !== 'export') && <Values vals={shown} />}
           {type === 'image-reverse' && !!runState?.outputs?.negative?.length && (
             <div className="neg-out" data-testid="reverse-negative"><span className="lbl">负面词</span><Values vals={runState.outputs.negative} /></div>
@@ -433,7 +455,12 @@ export function HzcNode({ id, type, data, selected }: NodeProps<CanvasNode>) {
             </div>
           )}
           {data.compare && <CompareBar id={id} group={data.compare} />}
-          {!isRunning && <VersionSwitch nodeId={id} />}
+          {!isRunning && (reviewable ? (
+            <div className="vrow">
+              <VersionSwitch nodeId={id} />
+              <button type="button" className="btn xs nodrag" onClick={() => useStore.getState().openReview(id)} title="复核：网格查看这个节点的全部结果和版本，打标签、选用（R）" data-testid="open-review"><Tags />复核</button>
+            </div>
+          ) : <VersionSwitch nodeId={id} />)}
           {hasStoryboard && (
             <div className="sb-actions">
               <button className="btn sm nodrag" onClick={() => openStoryboard(id)} data-testid="edit-storyboard"><Table2 />分镜表</button>
@@ -454,7 +481,7 @@ export function HzcNode({ id, type, data, selected }: NodeProps<CanvasNode>) {
             ))}
           </div>
           <div className="ports-col right">
-            {def.outputs.map((p) => (
+            {(type === 'batch' ? def.outputs.filter((p) => p.id === BATCH_PORT[batchContents({ type, data }).kind] || batchPorts.split(' ').includes(p.id)) : def.outputs).map((p) => (
               <div className="port out" key={p.id} title={`${PORT_LABEL[p.type]}输出`}>
                 {p.label}<span className="dot" style={{ '--pc': PORT_COLOR[p.type] } as React.CSSProperties} aria-hidden="true" />
                 <Handle type="source" position={Position.Right} id={p.id} style={{ background: PORT_COLOR[p.type] }} aria-label={`${p.label}（${PORT_LABEL[p.type]}输出）`} />

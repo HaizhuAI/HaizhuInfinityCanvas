@@ -1,11 +1,11 @@
 import {
-  AudioLines, Clapperboard, Eye, FilePlay, Image, ImagePlus, MessageSquareText, Mic, MonitorPlay, ScanSearch, ScanText, Type, UserRound, Video,
+  AudioLines, Clapperboard, Layers, Eye, FilePlay, Image, ImagePlus, MessageSquareText, Mic, MonitorPlay, ScanSearch, ScanText, Type, UserRound, Video,
   type LucideIcon,
 } from 'lucide-react'
 import type { ModelKind, NodeCategory, PortType } from '@hzc/core'
 
 export const NODE_ICON: Record<string, LucideIcon> = {
-  text: Type, image: Image, video: Video, audio: AudioLines, subject: UserRound,
+  text: Type, image: Image, video: Video, audio: AudioLines, subject: UserRound, batch: Layers,
   llm: MessageSquareText, vlm: Eye, 'image-gen': ImagePlus, 'video-gen': Clapperboard, tts: Mic,
   'image-reverse': ScanText, 'video-reverse': ScanSearch, director: Clapperboard,
   preview: MonitorPlay, export: FilePlay,

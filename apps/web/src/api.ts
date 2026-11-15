@@ -1,4 +1,4 @@
-import type { Estimate, ModelProfileInput, ModelProfilePublic, NodeOutputs, NodeVersion, OptimizeLang, ProjectGraph, RunEvent } from '@hzc/core'
+import type { Estimate, ModelProfileInput, ModelProfilePublic, NodeOutputs, NodeVersion, OptimizeLang, ProjectGraph, ResultTag, RunEvent } from '@hzc/core'
 
 export type SkillKind = 'director' | 'image-reverse' | 'prompt'
 export interface SkillMeta {
@@ -264,6 +264,9 @@ export const api = {
   setAgentAccess: (action: 'enable' | 'rotate') => req<AgentAccessState>('POST', '/api/agent-access', { action }),
   disableAgentAccess: () => req<void>('DELETE', '/api/agent-access'),
   outputs: (projectId: string) => req<{ nodeId: string; outputs: NodeOutputs; finishedAt: string; versions: number }[]>('GET', `/api/projects/${projectId}/outputs`),
+  resultTags: (projectId: string, nodeId: string) => req<{ tags: Record<string, ResultTag> }>('GET', `/api/projects/${projectId}/nodes/${encodeURIComponent(nodeId)}/tags`),
+  setResultTag: (projectId: string, nodeId: string, key: string, tag: ResultTag | null) =>
+    req<{ tags: Record<string, ResultTag> }>('PUT', `/api/projects/${projectId}/nodes/${encodeURIComponent(nodeId)}/tags`, { key, tag }),
   listVersions: (projectId: string, nodeId: string) => req<NodeVersion[]>('GET', `/api/projects/${projectId}/nodes/${encodeURIComponent(nodeId)}/versions`),
   useVersion: (projectId: string, nodeId: string, seq: number) => req<{ outputs: NodeOutputs; finishedAt: string; versions: number }>('POST', `/api/projects/${projectId}/nodes/${encodeURIComponent(nodeId)}/versions/${seq}/use`),
 }

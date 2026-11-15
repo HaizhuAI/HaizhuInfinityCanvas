@@ -1,6 +1,7 @@
-import { ancestorsOf, NODE_TYPE_MAP, type GraphEdge, type ModelKind, type ModelProfilePublic } from '@hzc/core'
+import { ancestorsOf, batchContents, MAX_BATCH_RUNS, NODE_TYPE_MAP, type GraphEdge, type ModelKind, type ModelProfilePublic } from '@hzc/core'
 import type { Edge } from '@xyflow/react'
 import type { CanvasNode } from './store'
+import { batchPlans } from './Batch'
 
 /**
  * Pre-run check: what would certainly fail, found before anything is sent to a provider.
@@ -33,6 +34,7 @@ export function preflight(
   const scope = nodeIds?.length ? ancestorsOf({ edges: s.edges as unknown as GraphEdge[] }, nodeIds) : undefined
   const byId = new Map(s.nodes.map((n) => [n.id, n]))
   const issues: Issue[] = []
+  const plans = batchPlans(s.nodes, s.edges)
   for (const n of s.nodes) {
     if (scope && !scope.has(n.id)) continue
     const type = n.type ?? ''
@@ -51,6 +53,9 @@ export function preflight(
       const emptyText = sources.length > 0 && sources.every((src) => src?.type === 'text' && !src.data.text?.trim())
       if (!own && (!sources.length || emptyText)) issues.push({ nodeId: n.id, type: 'input', text: emptyText ? '连接的文本节点还是空的：先写点内容' : need.text })
     }
+    // 批量 (rc.22): an empty batch, or batches crossed into too many runs
+    if (type === 'batch' && !batchContents({ type, data: n.data }).entries.length) issues.push({ nodeId: n.id, type: 'input', text: '批量里还没有条目：按行填写、添加文件，或粘贴 CSV' })
+    if (plans.get(n.id)?.over) issues.push({ nodeId: n.id, type: 'input', text: `批量组合超过单次上限 ${MAX_BATCH_RUNS} 次：减少条目、调低「每次最多」，或在属性面板改用「配对」` })
     if (NEEDS_FFMPEG.has(type) && s.ffmpegOk === false) issues.push({ nodeId: n.id, type: 'ffmpeg', text: '需要先在电脑上安装 FFmpeg' })
   }
   return issues

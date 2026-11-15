@@ -1041,3 +1041,82 @@ textarea.mono { font: 12px/1.55 var(--mono); }
 .selbar .sep { display: inline-block; width: 1px; height: 16px; background: var(--line-2); margin: 0 4px; vertical-align: middle; }
 .selbar-item { display: inline-flex; align-items: center; }
 .selbar .btn svg { width: 15px; height: 15px; }
+
+/* ---- 批量 (rc.22): the batch node, nodes that run once per entry, results by entry */
+.batch { display: grid; gap: 8px; border-radius: var(--r-sm); }
+.batch.over { outline: 1px dashed var(--accent); outline-offset: 3px; }
+.nbody textarea.mono { font-family: var(--mono); font-size: 12px; }
+.batch-row, .batch-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.batch-foot { justify-content: space-between; color: var(--text-2); }
+.batch-check { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); cursor: pointer; }
+.nbody .batch-check input { width: auto; }
+.batch-limit { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.nbody .batch-limit input { width: 56px; padding: 3px 6px; text-align: right; font-family: var(--mono); }
+.batch-files { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; max-height: 220px; overflow: auto; }
+.batch-file { position: relative; aspect-ratio: 1; border-radius: var(--r-sm); overflow: hidden; border: 1px solid var(--line-2); background: var(--surface-2); display: grid; place-items: center; }
+.batch-file img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.batch-file > svg { width: 18px; height: 18px; color: var(--muted); }
+.batch-file button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; display: grid; place-items: center; border: none; border-radius: 3px; background: rgba(0, 0, 0, .6); color: #fff; cursor: pointer; padding: 0; opacity: 0; transition: opacity var(--t-fast); }
+.batch-file:hover button, .batch-file button:focus-visible { opacity: 1; }
+.batch-file button svg { width: 12px; height: 12px; }
+.batch-chip { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; height: 22px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface-2); color: var(--text-2); font: 550 11.5px var(--font); cursor: pointer; }
+.batch-chip svg { width: 12px; height: 12px; color: var(--c-input); }
+.batch-chip .sep { padding-left: 6px; border-left: 1px solid var(--line-3); color: var(--muted); }
+.batch-chip.over { border-color: color-mix(in srgb, var(--danger) 45%, transparent); color: var(--danger-hi); background: var(--danger-soft); }
+.batch-chip.over svg { color: var(--danger-hi); }
+.bcap { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 8px 5px; font-size: 11px; color: #fff; background: linear-gradient(transparent, rgba(0, 0, 0, .72)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.bcap.static { position: static; display: block; padding: 0 0 6px; color: var(--text-2); background: none; }
+.bvals { display: grid; gap: 6px; max-height: 360px; overflow: auto; padding-right: 2px; }
+.bval { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 6px 8px; background: var(--surface); }
+.blabel { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--text-2); margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bno { flex: none; min-width: 18px; height: 16px; padding: 0 4px; display: inline-grid; place-items: center; border-radius: 3px; background: var(--surface-3); font: 600 10.5px var(--mono); color: var(--muted); }
+.batch-failed { font-size: 12px; color: var(--text-2); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); border-radius: var(--r-sm); padding: 6px 9px; background: color-mix(in srgb, var(--warn) 8%, transparent); }
+.batch-failed summary { cursor: pointer; display: flex; align-items: center; gap: 6px; list-style: none; }
+.batch-failed summary::-webkit-details-marker { display: none; }
+.batch-failed summary svg { width: 13px; height: 13px; color: var(--warn); flex: none; }
+.batch-failed ul { margin: 6px 0 0; padding-left: 18px; max-height: 140px; overflow: auto; }
+.batch-failed li { word-break: break-word; }
+.vrow { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
+.vrow .vswitch { margin-top: 0; }
+.est-batch { color: var(--text-2); }
+.est-over { color: var(--danger-hi); }
+
+/* ---- 复核 (rc.22): every result of a node in a grid */
+.sbt.review { width: min(1320px, 100%); }
+.rv-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px; }
+.rv-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.rv-filters .pchip { height: 26px; padding: 0 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
+.rv-filters .num { font: 600 11px var(--mono); color: var(--muted); }
+.rv-filters .pchip.t-good::before, .rv-filters .pchip.t-maybe::before, .rv-filters .pchip.t-reject::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--tag); }
+.t-good { --tag: var(--ok); }
+.t-maybe { --tag: var(--warn); }
+.t-reject { --tag: var(--danger); }
+.rv-grid { overflow: auto; padding: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; align-content: start; }
+.rv-empty { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 240px; color: var(--muted); }
+.rv-cell { display: flex; flex-direction: column; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--surface); overflow: hidden; cursor: pointer; position: relative; transition: border-color var(--t-fast); }
+.rv-cell:hover { border-color: var(--line-3); }
+.rv-cell.focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.rv-cell.t-good, .rv-cell.t-maybe, .rv-cell.t-reject { border-top: 3px solid var(--tag); }
+.rv-cell.t-reject .rv-thumb { opacity: .45; }
+.rv-thumb { aspect-ratio: 4 / 3; background: #000; display: grid; place-items: center; overflow: hidden; }
+.rv-thumb img, .rv-thumb video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.rv-thumb > svg { width: 26px; height: 26px; color: var(--muted); }
+.rv-text { align-self: stretch; justify-self: stretch; padding: 10px; overflow: hidden; font: 12px/1.6 var(--mono); color: var(--text-2); background: var(--surface-2); white-space: pre-wrap; word-break: break-word; display: flex; gap: 6px; }
+.rv-text svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
+.rv-text.big { max-width: 880px; max-height: 100%; overflow: auto; font-size: 13.5px; border-radius: var(--r); padding: 18px; }
+.rv-meta { display: grid; gap: 2px; padding: 7px 9px 0; font-size: 12px; min-width: 0; }
+.rv-entry { font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rv-ver { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11.5px; }
+.rv-cur { display: inline-flex; align-items: center; gap: 3px; color: var(--ok-hi); font-weight: 600; }
+.rv-cur svg { width: 12px; height: 12px; }
+.rv-tags { display: flex; gap: 4px; padding: 7px 9px 9px; }
+.rv-tag { flex: 1; height: 24px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--surface-2); color: var(--text-2); font: 550 11.5px var(--font); cursor: pointer; display: grid; place-items: center; }
+.rv-tag:hover { border-color: var(--line-3); color: var(--text); }
+.rv-tag.on { border-color: var(--tag); background: color-mix(in srgb, var(--tag) 18%, transparent); color: var(--text); }
+.rv-tag.open { flex: none; width: 28px; }
+.rv-tag.open svg { width: 13px; height: 13px; }
+.rv-big { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; padding: 14px; min-height: 0; background: #000; }
+.rv-stage { height: 100%; min-height: 0; display: grid; place-items: center; }
+.rv-stage img, .rv-stage video { max-width: 100%; max-height: 100%; object-fit: contain; }
+.rv-big .btn { color: #fff; }
+.rv-keys { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 12px; }
