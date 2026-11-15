@@ -93,6 +93,7 @@ Agent 可用的工具：
 | `prompt_guide` | 目标模型的提示词写法（与「优化提示词」用的同一套规则） |
 | `estimate` / `run` / `wait_for_run` / `cancel_run` | 预估费用、运行（可只运行部分节点）、等待、停止 |
 | `get_results` / `view_asset` / `pick_result` | 读取完整结果（文本、分镜、素材及本机文件路径）；查看图片和视频关键帧；多个变体里选用一个 |
+| `list_versions` / `restore_version` | 画布的历史版本（自动保存、删除前、手动保存、恢复前备份）；恢复到某个版本——恢复前会先把当前画布存为一个版本，所以可以再撤回；画布正在运行时拒绝（rc.21，见[版本记录](./canvas-basics.md#版本记录rc21-起)） |
 
 ### 教 Claude Code 用这块画布：导出 Skill（rc.20 起）
 

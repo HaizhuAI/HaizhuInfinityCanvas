@@ -4,7 +4,69 @@ Release notes in English. The Chinese notes are in [CHANGELOG.md](./CHANGELOG.md
 
 From 1.0.0-rc.9 on, every entry is a full translation of the Chinese one. Earlier versions are summarised under [Earlier versions](#earlier-versions-summary).
 
-## [1.0.0-rc.20] — 2026-11-13 (release candidate, code complete, not tagged)
+## [1.0.0-rc.21] — 2026-11-15 (release candidate)
+
+"Canvas experience": as you asked, I read the source of [BeefTV](https://github.com/glanderness/BeefTV), another AI infinite canvas, and analysed its structure, framework and canvas interactions (see the [research report](./docs/00-research/07-beeftv.md)). BeefTV now uses a source-available licence that requires permission for resale and hosted services, so this version **borrows ideas only: no code, styles or assets were copied**. Its code was not run either (this session's safety settings do not allow running downloaded projects); the interface notes come from its component code and documentation. The gaps were all in the canvas itself:
+- a broken canvas could not be taken back to an earlier state;
+- several nodes were hard to line up;
+- the canvas could only be panned by dragging;
+- a video had to be opened to see it move.
+
+The planned "batch and review" moves to rc.22.
+
+### Added
+- **Version history**: the ⟲ button in the top bar, or the menu next to the canvas name → "Version history…".
+  - Kept automatically: on the canvas's first save, then at most every 5 minutes. A version is always kept before a save that removes many nodes (5 or more, or a third or more), labelled "before deletion". A version identical to the previous one is not kept again.
+  - Kept by hand: "Keep this version", with an optional name (for example "before final").
+  - Versions are listed by day. Select one to preview it read-only on the right: nodes, groups, wires and pictures. Above the preview it says what restoring would change, for example "brings back 4 deleted nodes; 2 nodes go back to their content then".
+  - Restore: after you confirm, the canvas becomes that version. The canvas as it is now is kept first as a "before restore" backup, so a restore can be undone with "Undo" in the notice. A canvas that is running cannot be restored.
+  - Download a version as `.haizhu.json` and import it later as a new canvas.
+  - The newest 30 automatic versions are kept, plus 20 kept by hand or as restore backups together. Deleting a canvas deletes its history.
+  - New MCP tools `list_versions` and `restore_version` (22 tools now). The exported SKILL.md teaches agents how to go back, and to ask you before restoring.
+- **Selection toolbar**: with two or more nodes selected, a bar appears above them:
+  - align left, centre, right, top, middle or bottom;
+  - space evenly across or down (three or more nodes; the first and last stay, overlapping nodes are spread out);
+  - tidy the selection;
+  - group.
+
+  Every step can be undone.
+- **Select and hand tools**, at the left of the toolbar under the canvas. The choice is remembered.
+  - Select (`V`): drag on empty canvas to draw a selection box; any node it touches is selected. Hold Space or the middle button to pan.
+  - Hand (`H`, the default, as before): drag on empty canvas to pan; drag with `Shift` to select.
+- **Background grid**: lines, dots or none. Click the toolbar button to switch; the choice is remembered.
+- **Video preview on hover**: rest the pointer on a video and its first 3 seconds play muted, in a loop.
+  - Moving away stops it and goes back to the start.
+  - Only one video plays at a time.
+  - If you use the player's controls (unmute, pause), it follows what you do.
+  - Nothing plays automatically when the system asks for reduced motion.
+- New research report [docs/00-research/07-beeftv.md](./docs/00-research/07-beeftv.md). It covers:
+  - structure and framework (front-end and back-end layers, desktop shell, agent, plugins, design tokens);
+  - a feature-by-feature comparison of canvas interactions;
+  - what was adopted, what was not and why;
+  - the licence boundary.
+- End-to-end test `e2e/canvas-flow.cjs`. It covers:
+  - align, undo and spacing;
+  - tidying only the selection;
+  - box selection with the select tool;
+  - grid styles;
+  - hover preview;
+  - restoring from a version after deleting everything, then undoing the restore;
+  - keeping a named version and downloading it.
+
+### Changed
+- With two or more nodes selected, "Tidy canvas" arranges only the selected nodes, starting from their top-left corner; other nodes stay where they are.
+- After undo / redo the selected nodes stay selected (before, everything was deselected), so you can try another arrangement straight away.
+- Snap to grid now has a magnet icon; the grid button switches the grid style.
+- The shortcut sheet and the guide now cover:
+  - `V` / `H`;
+  - panning with Space;
+  - aligning and spacing;
+  - version history;
+  - hover preview.
+- Roadmap: rc.22 "Batch and review", rc.23 "Consistency", rc.24 "Assistant and apps".
+- Third-party notices list BeefTV (ideas only, no code copied).
+
+## [1.0.0-rc.20] — 2026-11-13 (release candidate, published as a pre-release)
 
 "Shots and image tools": as you asked, I downloaded the source of [Toonflow](https://github.com/HBAI-Ltd/Toonflow-app), an open-source AI short-drama platform (MIT). I built it, ran it, used it step by step and compared it with this project (see the [research report](./docs/00-research/06-toonflow.md)). The comparison found four gaps, all closed in this version:
 - video length and resolution did not follow the model;

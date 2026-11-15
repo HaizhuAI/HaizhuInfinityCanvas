@@ -67,6 +67,7 @@
 | nextlevelbuilder/ui-ux-pro-max-skill（UI-UX-Pro-Max） | MIT | beta.5 工作室界面：按其「照片编辑 / 短视频编辑 / 生成艺术 / 绘画画布」产品档案选定中性深灰 + 内容优先风格、粉色强调色、Inter 字体（#60 Modern Dark Cinema）；按其 UX 规则与交付前清单检查对比度、焦点、图标一致性与减少动态效果；未复制其代码或数据 |
 | Leonxlnx/taste-skill（Taste Skill） | MIT | rc.11「去 AI 感」重做：一套系统、界面 90–95% 中性、只有一个强调色、无发光 / 渐变按钮 / 毛玻璃 / 字距大写标签 / 编号步骤、首页一屏一节与平实文案（用其 copy-lint 检查首页文字）。beta.4 界面重做的设计准则：一套系统（一对按钮、一种卡片、一套圆角）、不用紫色、克制的悬停/按下反馈、不倾斜、尊重减少动态效果、多宽度真实浏览器检查；未复制其代码或素材 |
 | HBAI-Ltd/Toonflow-app | MIT（当前版本） | rc.20：「逐帧拉片」把关键帧、片段与原音轨落到画布（本项目用自己的 FFmpeg 镜头检测重新实现，见 `apps/server/src/shots.ts`）、宫格切分、按模型变化的视频时长 / 分辨率 / 生成音频、为外部 Agent 导出 Skill；调研见 [docs/00-research/06-toonflow.md](./docs/00-research/06-toonflow.md) |
+| glanderness/BeefTV | BeefTV Source Available License 1.0（早期部分为 MIT） | rc.21：画布版本记录（定时自动快照、恢复前备份、只读预览、下载）、多选对齐 / 等距工具条、选择 / 抓手工具切换、点阵 / 线 / 空白网格、只整理所选、视频悬停预览（350 毫秒、静音、前 3 秒、同时只播一个）。只读了源码，**未运行、未复制任何代码、样式或素材**；调研见 [docs/00-research/07-beeftv.md](./docs/00-research/07-beeftv.md) |
 | TG8848/Tapnow-Studio | **GPL-3.0** | 仅功能灵感（视频拆解、分镜表）；**未复制任何代码** |
 | LibTV / TapNow / 即梦 / 可灵 / Krea / Flora / Weavy（商业产品） | — | 仅公开的产品交互思路 |
 

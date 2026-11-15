@@ -34,6 +34,8 @@ function diff(v: ProjectGraph, now: ProjectGraph) {
   const changed = old.filter((n) => { const c = cur.get(n.id); return c && JSON.stringify(c.data) !== JSON.stringify(n.data) }).length
   const moved = old.filter((n) => { const c = cur.get(n.id); return c && JSON.stringify(c.data) === JSON.stringify(n.data) && (Math.round(c.position.x) !== Math.round(n.position.x) || Math.round(c.position.y) !== Math.round(n.position.y)) }).length
   const parts = [back ? `找回 ${back} 个已删除的节点` : '', gone ? `移除 ${gone} 个之后添加的节点` : '', changed ? `${changed} 个节点的内容回到当时` : '', moved ? `${moved} 个节点回到原位置` : '']
+  const frames = (g: ProjectGraph) => JSON.stringify(g.nodes.filter((n) => isGroup(n)).map((n) => [n.id, Math.round(n.position.x), Math.round(n.position.y), n.data]).sort())
+  if (frames(v) !== frames(now)) parts.push('分组回到当时')
   const edgesDiffer = JSON.stringify(v.edges.map((e) => e.id).sort()) !== JSON.stringify(now.edges.map((e) => e.id).sort())
   if (!parts.some(Boolean) && edgesDiffer) parts.push('连线回到当时')
   return parts.filter(Boolean)
@@ -106,8 +108,13 @@ function Preview({ graph }: { graph: ProjectGraph }) {
   )
 }
 
+/** mounted only while open, so the panel doesn't follow every change on the canvas when nobody looks */
 export function CanvasHistory() {
   const open = useStore((s) => s.historyOpen)
+  return open ? <HistoryPanel /> : null
+}
+
+function HistoryPanel() {
   const projectId = useStore((s) => s.projectId)
   const projectName = useStore((s) => s.projectName)
   const running = useStore((s) => s.runId !== null)
@@ -121,7 +128,7 @@ export function CanvasHistory() {
   const backRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const close = () => setHistoryOpen(false)
-  useEscape(() => { if (naming !== null) setNaming(null); else if (confirm) setConfirm(false); else close() }, open)
+  useEscape(() => { if (naming !== null) setNaming(null); else if (confirm) setConfirm(false); else close() })
 
   const load = async (pick?: string) => {
     if (!projectId) return
@@ -130,16 +137,15 @@ export function CanvasHistory() {
     setSel((cur) => pick ?? (cur && l.some((v) => v.id === cur) ? cur : l[0]?.id ?? null))
   }
   useEffect(() => {
-    if (!open) return
     setList(null); setSel(null); setGraphs({}); setNaming(null); setConfirm(false)
     enterOverlay(panelRef.current, backRef.current)
     void load().catch((e: Error) => showToast(`读取版本记录失败：${e.message}`, { tone: 'error' }))
-  }, [open, projectId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [projectId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     setConfirm(false)
-    if (!open || !projectId || !sel || graphs[sel]) return
+    if (!projectId || !sel || graphs[sel]) return
     void api.getHistory(projectId, sel).then((v) => setGraphs((g) => ({ ...g, [v.id]: v.graph }))).catch(() => undefined)
-  }, [sel, open, projectId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sel, projectId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const nodes = useStore((s) => s.nodes)
   const edges = useStore((s) => s.edges)
@@ -159,7 +165,6 @@ export function CanvasHistory() {
     return out
   }, [list])
 
-  if (!open) return null
   const meta = list?.find((v) => v.id === sel)
   const graph = sel ? graphs[sel] : undefined
   const changes = graph ? diff(graph, now) : []
