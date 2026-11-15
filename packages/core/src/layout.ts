@@ -75,3 +75,45 @@ export function findFreeSpot(
   }
   return { x: at.x, y }
 }
+
+/** 对齐与分布 (rc.21): the multi-selection toolbar's arrangements */
+export type ArrangeKind = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom' | 'hspace' | 'vspace'
+
+/**
+ * New positions for `nodes` aligned to the edge / centre of their joint bounds, or spaced evenly
+ * (left to right / top to bottom, the first staying put; the gap is at least `minGap`, so nodes that
+ * overlap are spread out). Only nodes that move are in the result.
+ */
+export function arrangeNodes<N extends Parameters<typeof nodeBox>[0] & { id: string }>(nodes: N[], kind: ArrangeKind, minGap = 40): Map<string, { x: number; y: number }> {
+  const out = new Map<string, { x: number; y: number }>()
+  if (nodes.length < 2) return out
+  const items = nodes.map((n) => ({ id: n.id, ...nodeBox(n) }))
+  const x0 = Math.min(...items.map((b) => b.x)), y0 = Math.min(...items.map((b) => b.y))
+  const x1 = Math.max(...items.map((b) => b.x + b.w)), y1 = Math.max(...items.map((b) => b.y + b.h))
+  const put = (b: (typeof items)[number], x: number, y: number) => {
+    x = Math.round(x); y = Math.round(y)
+    if (x !== Math.round(b.x) || y !== Math.round(b.y)) out.set(b.id, { x, y })
+  }
+  if (kind === 'hspace' || kind === 'vspace') {
+    const h = kind === 'hspace'
+    const sorted = [...items].sort((a, b) => (h ? a.x + a.w / 2 - (b.x + b.w / 2) : a.y + a.h / 2 - (b.y + b.h / 2)))
+    const span = h ? x1 - x0 : y1 - y0
+    const sum = sorted.reduce((s, b) => s + (h ? b.w : b.h), 0)
+    const gap = Math.max(minGap, (span - sum) / (sorted.length - 1))
+    let at = h ? sorted[0]!.x : sorted[0]!.y
+    for (const b of sorted) {
+      if (h) put(b, at, b.y); else put(b, b.x, at)
+      at += (h ? b.w : b.h) + gap
+    }
+    return out
+  }
+  for (const b of items) {
+    if (kind === 'left') put(b, x0, b.y)
+    else if (kind === 'hcenter') put(b, (x0 + x1) / 2 - b.w / 2, b.y)
+    else if (kind === 'right') put(b, x1 - b.w, b.y)
+    else if (kind === 'top') put(b, b.x, y0)
+    else if (kind === 'vcenter') put(b, b.x, (y0 + y1) / 2 - b.h / 2)
+    else put(b, b.x, y1 - b.h)
+  }
+  return out
+}

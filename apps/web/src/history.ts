@@ -48,7 +48,9 @@ function commit(cur: Snap = snap()) {
 
 function apply(s: Snap) {
   restoring = true
-  useStore.setState({ nodes: s.nodes.map((n) => ({ ...n, selected: false })), edges: s.edges, saveState: 'dirty' })
+  // what is selected stays selected (so "align, undo, try another" keeps working on the same nodes)
+  const sel = new Set(useStore.getState().nodes.filter((n) => n.selected).map((n) => n.id))
+  useStore.setState({ nodes: s.nodes.map((n) => ({ ...n, selected: sel.has(n.id) })), edges: s.edges, saveState: 'dirty' })
   restoring = false
   publish()
 }

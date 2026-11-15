@@ -41,6 +41,10 @@ export interface SystemInfo {
   recovery?: { at: string; problem: string; restoredFrom?: string; keptAs?: string }
 }
 
+/** a kept state of a canvas (rc.21 版本记录) */
+export type SnapshotReason = 'auto' | 'before-delete' | 'manual' | 'before-restore'
+export interface SnapshotMeta { id: string; createdAt: string; reason: SnapshotReason; label?: string; nodes: number; edges: number }
+
 export interface SavedPrompt { id: string; title: string; text: string; createdAt: string }
 
 export interface ProjectSummary { id: string; name: string; createdAt: string; updatedAt: string; nodeCount?: number; cover?: { assetId: string; mime: string } }
@@ -222,6 +226,10 @@ export const api = {
   saveProject: (id: string, patch: { name?: string; graph?: ProjectGraph; baseRev?: string }) => req<Project>('PUT', `/api/projects/${id}`, patch),
   deleteProject: (id: string) => req<void>('DELETE', `/api/projects/${id}`),
   duplicateProject: (id: string, name?: string) => req<Project>('POST', `/api/projects/${id}/duplicate`, { name }),
+  listHistory: (id: string) => req<SnapshotMeta[]>('GET', `/api/projects/${encodeURIComponent(id)}/history`),
+  getHistory: (id: string, sid: string) => req<SnapshotMeta & { graph: ProjectGraph }>('GET', `/api/projects/${encodeURIComponent(id)}/history/${encodeURIComponent(sid)}`),
+  snapshotNow: (id: string, label?: string) => req<SnapshotMeta>('POST', `/api/projects/${encodeURIComponent(id)}/history`, { label }),
+  restoreHistory: (id: string, sid: string) => req<{ rev: string; backupId: string; restored: { id: string; createdAt: string } }>('POST', `/api/projects/${encodeURIComponent(id)}/history/${encodeURIComponent(sid)}/restore`),
   uploadAsset,
   agentSkill,
   assetFrame: (id: string, at: number | 'last') => req<{ id: string; mime: string; size: number }>('POST', `/api/assets/${encodeURIComponent(id)}/frame`, { at }),

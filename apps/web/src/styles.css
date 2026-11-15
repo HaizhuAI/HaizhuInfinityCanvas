@@ -37,6 +37,7 @@
   --scrim: rgba(10, 10, 11, 0.62);
   --dot: rgba(239, 240, 241, 0.04);   /* canvas grid, minor */
   --grid-major: rgba(239, 240, 241, 0.075);
+  --grid-dot: rgba(239, 240, 241, 0.16);
   /* data types: only port dots, wires and node icons carry them */
   --c-input: #6cb6ff; --c-model: #e3b341; --c-tool: #56d364; --c-output: #f0808f;
   --shadow-1: 0 1px 0 rgba(0, 0, 0, .28);
@@ -67,6 +68,7 @@
   --scrim: rgba(24, 25, 27, 0.38);
   --dot: rgba(24, 25, 27, 0.035);
   --grid-major: rgba(24, 25, 27, 0.075);
+  --grid-dot: rgba(24, 25, 27, 0.2);
   --c-input: #0969da; --c-model: #9a6700; --c-tool: #1a7f37; --c-output: #cf4a5f;
   --shadow-1: 0 1px 0 rgba(24, 25, 27, .06);
   --shadow-2: 0 8px 24px rgba(24, 25, 27, .10);
@@ -978,3 +980,64 @@ textarea.mono { font: 12px/1.55 var(--mono); }
 .imgtools .linkish { margin-top: 12px; border: none; background: none; padding: 0; color: var(--muted); font-size: 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .imgtools .linkish:hover { color: var(--text); }
 .imgtools .hint { margin-top: 6px; }
+
+/* ---- 版本记录 (rc.21) ---- */
+.modal.history { width: min(1120px, 100%); height: min(720px, calc(100vh - 32px)); }
+.modal.history .modal-head h2 { flex: none; }
+.modal.history .hsub { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hname { display: flex; gap: 6px; align-items: center; }
+.hname input { width: 200px; height: 30px; }
+.hlist { width: 280px; flex: none; border-right: 1px solid var(--line); overflow-y: auto; padding: 8px 8px 16px; }
+.hlist h3 { margin: 12px 8px 4px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.hlist section:first-child h3 { margin-top: 4px; }
+.hitem { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--text); text-align: left; cursor: pointer; }
+.hitem:hover { background: var(--surface); }
+.hitem.on { background: var(--surface-2); border-color: var(--line-2); }
+.hitem .t { font: 500 12px var(--mono); color: var(--text-2); width: 40px; flex: none; }
+.hitem .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.hitem .nm { font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hitem small { font-size: 11.5px; color: var(--muted); }
+.hreason { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--faint); }
+.hreason.r-manual { background: var(--accent); }
+.hreason.r-before-delete { background: var(--warn); }
+.hreason.r-before-restore { background: var(--c-input); }
+.hempty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 40px 16px; text-align: center; color: var(--text-2); font-size: 13px; }
+.hempty svg { width: 22px; height: 22px; color: var(--faint); }
+.hempty p { margin: 0; line-height: 1.55; }
+.hmain { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.hmain-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.hmain-head .grow { flex: 1; min-width: 200px; }
+.hmain-head .nm { font-size: 13.5px; font-weight: 600; }
+.hmain-head .muted { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.hconfirm { display: inline-flex; align-items: center; gap: 6px; }
+.hconfirm .muted { margin: 0; }
+.hprev { flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--canvas); background-image: radial-gradient(var(--grid-major) 1px, transparent 1px); background-size: 24px 24px; }
+.hprev.empty { display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+.hprev-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+.hp-group { position: absolute; border: 2px dashed var(--line-3); border-radius: 10px; background: rgba(127, 127, 127, 0.04); }
+.hp-group span { position: absolute; left: 12px; top: -34px; font-size: 22px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
+.hp-edges { position: absolute; left: 0; top: 0; overflow: visible; }
+.hp-edges path { fill: none; stroke: var(--line-3); stroke-width: 3; }
+.hp-node { position: absolute; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border: 2px solid var(--line-2); border-top: 6px solid var(--cat); border-radius: 10px; }
+.hp-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; font-size: 22px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; }
+.hp-head svg { width: 24px; height: 24px; flex: none; color: var(--cat); }
+.hp-head span { overflow: hidden; text-overflow: ellipsis; }
+.hp-node img { flex: 1; min-height: 0; width: 100%; object-fit: cover; }
+.hp-node p { margin: 0; padding: 0 16px 14px; font-size: 19px; line-height: 1.5; color: var(--text-2); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; }
+.hfoot { margin: 0; padding: 8px 16px 10px; font-size: 11.5px; color: var(--muted); border-top: 1px solid var(--line); }
+@media (max-width: 760px) {
+  .modal.history .hsub { display: none; }
+  .modal.history .modal-body { flex-direction: column; }
+  .hlist { width: auto; max-height: 38%; border-right: none; border-bottom: 1px solid var(--line); }
+  .hname input { width: 140px; }
+}
+
+/* ---- canvas tools (rc.21): select / hand, multi-select bar ---- */
+.toolseg { display: flex; gap: 2px; }
+.canvas.tool-select .react-flow__pane { cursor: default; }
+.canvas.tool-select .react-flow__pane.dragging { cursor: grabbing; }
+.selbar { display: flex; align-items: center; gap: 1px; padding: 3px; background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: var(--shadow-2); }
+.selbar .count { font-size: 12px; font-weight: 550; color: var(--text-2); padding: 0 8px 0 6px; white-space: nowrap; }
+.selbar .sep { display: inline-block; width: 1px; height: 16px; background: var(--line-2); margin: 0 4px; vertical-align: middle; }
+.selbar-item { display: inline-flex; align-items: center; }
+.selbar .btn svg { width: 15px; height: 15px; }

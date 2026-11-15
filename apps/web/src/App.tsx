@@ -1,14 +1,14 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Background, BackgroundVariant, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow, useStore as useFlowStore, type Edge, type NodeMouseHandler, type OnConnectEnd, type OnNodeDrag } from '@xyflow/react'
+import { Background, BackgroundVariant, MiniMap, ReactFlow, SelectionMode, ReactFlowProvider, useReactFlow, useStore as useFlowStore, type Edge, type NodeMouseHandler, type OnConnectEnd, type OnNodeDrag } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { ArrowRight, Check, ChevronDown, Download, FileUp, CircleStop, CloudCheck, Info, LoaderCircle, MessagesSquare, Package, PanelRightOpen, Play, Plus, TriangleExclamationPoint, Keyboard, LayoutGrid, Moon, Sun, X } from 'lucide-react'
+import { ArrowRight, Check, ChevronDown, Download, FileUp, CircleStop, CloudCheck, History, Info, LoaderCircle, MessagesSquare, Package, PanelRightOpen, Play, Plus, TriangleExclamationPoint, Keyboard, LayoutGrid, Moon, Sun, X } from 'lucide-react'
 import { NODE_TYPE_MAP, groupMembers, isGroup } from '@hzc/core'
 import { HzcNode, RUNNABLE } from './CanvasNode'
 import { Composer } from './Composer'
 import { StoryboardTable } from './StoryboardTable'
 import { Timeline } from './Timeline'
 import { GroupNode } from './Group'
-import { FloatingToolbar, Lightbox, Rail } from './Chrome'
+import { FloatingToolbar, Lightbox, Rail, SelectionBar } from './Chrome'
 import { ImageTools } from './ImageTools'
 import { CanvasHelpers, ContextMenu, PreflightDialog, ShortcutsSheet, ToastView, useEscape, type CtxMenu } from './Overlays'
 import { copySelection, duplicateSelection, leaveCopies, paste } from './clipboard'
@@ -20,6 +20,7 @@ import { Inspector } from './Inspector'
 import { Assistant } from './Assistant'
 import { CompareSetup, CompareView } from './Compare'
 import { Projects } from './Projects'
+import { CanvasHistory } from './CanvasHistory'
 import { Assets, Library, PromptLibrary } from './LeftPanel'
 import { enterMenu, enterOverlay } from './motion'
 import { Settings } from './Settings'
@@ -113,6 +114,7 @@ function ProjectMenu() {
           <div className="menu-sep" />
           <button role="menuitem" className="menu-item" onClick={() => { setOpen(false); void newProject() }} data-testid="new-project"><Plus aria-hidden="true" />新建画布</button>
           <button role="menuitem" className="menu-item" onClick={() => { setOpen(false); useStore.getState().setProjectsOpen(true) }} data-testid="manage-projects"><LayoutGrid aria-hidden="true" />管理全部画布…</button>
+          <button role="menuitem" className="menu-item" onClick={() => { setOpen(false); useStore.getState().setHistoryOpen(true) }} data-testid="menu-history"><History aria-hidden="true" />版本记录…</button>
           <div className="menu-sep" />
           <div className="menu-label">备份与分享</div>
           <button role="menuitem" className="menu-item" onClick={() => { setOpen(false); void exportBundle() }} data-testid="export-bundle"><Package aria-hidden="true" /><span className="grow">导出项目包<small>.hzc · 含素材与生成结果</small></span></button>
@@ -308,7 +310,10 @@ const MINIMAP_STYLE = { width: 168, height: 112 }
 const FAR_ZOOM = 0.4
 const FIT_ON_OPEN = { maxZoom: 1, minZoom: 0.6, padding: 0.12 }
 const SNAP_GRID: [number, number] = [24, 24]
+// hand: a left drag on empty canvas pans (Shift drag selects); select: it draws a selection box and
+// the middle button (or holding Space) pans
 const PAN_BUTTONS = [0, 1]
+const PAN_BUTTONS_SELECT = [1]
 const DELETE_KEYS = ['Backspace', 'Delete']
 const PRO_OPTIONS = { hideAttribution: true }
 type StyledEdge = { src: Edge; stroke?: string; animated: boolean; out: Edge }
@@ -319,6 +324,8 @@ function Canvas() {
   const rawEdges = useStore((st) => st.edges)
   const snap = useStore((st) => st.snap)
   const minimap = useStore((st) => st.minimap)
+  const tool = useStore((st) => st.canvasTool)
+  const grid = useStore((st) => st.gridStyle)
   const running = useStore(runningKey)
   const s = useStore.getState() // actions only (they never change)
   // zoomed far out the text is unreadable: skip painting it (layout unchanged, so nothing moves)
@@ -416,7 +423,7 @@ function Canvas() {
   }, [rawEdges, nodes, running])
 
   return (
-    <div className={`canvas${far ? ' far' : ''}`} onDrop={onDrop} onDragOver={(e) => { if (e.dataTransfer.types.includes(DND_MIME) || e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } }}
+    <div className={`canvas${far ? ' far' : ''} tool-${tool}`} onDrop={onDrop} onDragOver={(e) => { if (e.dataTransfer.types.includes(DND_MIME) || e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } }}
       onDoubleClick={(e) => {
         if (!(e.target as HTMLElement).classList.contains('react-flow__pane')) return
         s.openPalette(screenToFlowPosition({ x: e.clientX - 150, y: e.clientY - 40 }))
@@ -429,13 +436,16 @@ function Canvas() {
          onNodeDragStart={onNodeDragStart} onNodeDrag={onNodeDrag} onNodeDragStop={onNodeDragStop}
         fitView={fitOnOpen} fitViewOptions={FIT_ON_OPEN}
         zoomOnDoubleClick={false} onlyRenderVisibleElements={nodes.length > 60}
-        snapToGrid={snap} snapGrid={SNAP_GRID} panOnDrag={PAN_BUTTONS}
+        snapToGrid={snap} snapGrid={SNAP_GRID} panOnDrag={tool === 'select' ? PAN_BUTTONS_SELECT : PAN_BUTTONS}
+        selectionOnDrag={tool === 'select'} selectionMode={tool === 'select' ? SelectionMode.Partial : SelectionMode.Full}
         deleteKeyCode={DELETE_KEYS} minZoom={0.1} maxZoom={2}
         colorMode="system" proOptions={PRO_OPTIONS}
       >
         {/* grid — after Uiverse.io "curvy-earwig" by adamgiebl (MIT): fine lines, a stronger line every 5 cells */}
-        <Background id="minor" variant={BackgroundVariant.Lines} gap={24} lineWidth={1} color="var(--dot)" />
-        <Background id="major" variant={BackgroundVariant.Lines} gap={120} lineWidth={1} color="var(--grid-major)" />
+        {grid === 'lines' && <Background id="minor" variant={BackgroundVariant.Lines} gap={24} lineWidth={1} color="var(--dot)" />}
+        {grid === 'lines' && <Background id="major" variant={BackgroundVariant.Lines} gap={120} lineWidth={1} color="var(--grid-major)" />}
+        {grid === 'dots' && <Background id="dots" variant={BackgroundVariant.Dots} gap={24} size={1.6} color="var(--grid-dot)" />}
+        <SelectionBar />
         {nodes.length > 0 && minimap && <MiniMap pannable zoomable nodeBorderRadius={8} style={MINIMAP_STYLE} nodeColor={miniColor} />}
       </ReactFlow>
       {nodes.length > 0 && <FloatingToolbar />}
@@ -547,7 +557,7 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       const st = useStore.getState()
       const editing = !!(e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')
-      const overlay = st.settingsOpen || st.palette.open || !!st.pendingRun || !!st.pendingCheck || st.shortcutsOpen || !!st.lightbox || st.projectsOpen || !!st.compareSetup || !!st.compareView || !!st.storyboardEdit || !!st.timelineEdit
+      const overlay = st.settingsOpen || st.palette.open || !!st.pendingRun || !!st.pendingCheck || st.shortcutsOpen || !!st.lightbox || st.projectsOpen || st.historyOpen || !!st.compareSetup || !!st.compareView || !!st.storyboardEdit || !!st.timelineEdit
       const mod = e.metaKey || e.ctrlKey
       if (mod && e.key === 'Enter' && !overlay) { e.preventDefault(); if (!st.runId && st.nodes.length) void st.runNodes(); return }
       if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); void st.save().then(() => { if (useStore.getState().saveState === 'saved') st.showToast('已保存') }); return }
@@ -561,6 +571,11 @@ export function App() {
         return
       }
       if (e.key === '?' && !mod) { e.preventDefault(); st.setShortcutsOpen(true); return }
+      if (!mod && !e.shiftKey && (e.key === 'v' || e.key === 'V' || e.key === 'h' || e.key === 'H')) {
+        const t = e.key.toLowerCase() === 'v' ? 'select' : 'hand'
+        if (st.canvasTool !== t) { st.setCanvasTool(t); st.showToast(t === 'select' ? '选择：拖动空白处框选（按住空格拖动画布）' : '抓手：拖动空白处移动画布（Shift 拖动框选）') }
+        return
+      }
       if (!mod) return
       const k = e.key.toLowerCase()
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); if (!undo()) st.showToast('没有可以撤销的操作'); return }
@@ -595,7 +610,7 @@ export function App() {
       if (!dir || e.metaKey || e.ctrlKey || e.altKey) return
       const st = useStore.getState()
       if ((e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"], .assistant, .lpanel, [role="menu"]')) return
-      if (st.settingsOpen || st.palette.open || st.pendingRun || st.pendingCheck || st.shortcutsOpen || st.lightbox || st.projectsOpen || st.compareSetup || st.compareView || st.storyboardEdit || st.timelineEdit) return
+      if (st.settingsOpen || st.palette.open || st.pendingRun || st.pendingCheck || st.shortcutsOpen || st.lightbox || st.projectsOpen || st.historyOpen || st.compareSetup || st.compareView || st.storyboardEdit || st.timelineEdit) return
       const step = st.snap ? 24 : e.shiftKey ? 10 : 1
       if (st.nudge(dir[0] * step, dir[1] * step)) { e.preventDefault(); e.stopPropagation() }
     }
@@ -622,6 +637,7 @@ export function App() {
             {runId
               ? <button className="btn danger running sm" onClick={() => void s.cancelRun()} data-testid="stop-run"><CircleStop />停止</button>
               : <button className="btn primary sm" onClick={() => void s.runNodes()} disabled={!hasNodes} data-testid="run-all"><Play />运行全部</button>}
+            <button className="btn ghost sm icon" onClick={() => s.setHistoryOpen(true)} aria-label="版本记录" title="版本记录：回到之前的画布" data-testid="open-history"><History /></button>
             <button className="btn ghost sm icon" onClick={() => setInspector(!inspector)} aria-label={inspector ? '收起属性面板' : '打开属性面板'} aria-pressed={inspector} data-testid="toggle-inspector"><PanelRightOpen /></button>
             <button className={`btn sm${inspector && rightTab === 'assistant' ? ' on' : ''}`} onClick={() => { if (inspector && rightTab === 'assistant') setInspector(false); else { setInspector(true); s.setRightTab('assistant') } }} aria-pressed={inspector && rightTab === 'assistant'} title="画布助手：一句话搭节点" data-testid="open-assistant"><MessagesSquare />助手</button>
             <ThemeToggle />
@@ -636,6 +652,7 @@ export function App() {
         <ConfirmRun />
         <ShortcutsSheet />
         <Projects />
+        <CanvasHistory />
         <Lightbox />
         <ImageTools />
         <CompareSetup />

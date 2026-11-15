@@ -10,6 +10,7 @@ import { VersionSwitch } from './Versions'
 import { CompareBar } from './Compare'
 import { useStore, type CanvasNode, type CanvasNodeData } from './store'
 import { MentionTextarea } from './Mentions'
+import { useHoverPreview } from './hoverPreview'
 
 export const STATUS: Record<NodeStatus, { label: string; Icon?: typeof Check }> = {
   idle: { label: '' },
@@ -75,14 +76,15 @@ function MediaView({ v, name, nodeId, onPick, canContinue }: { v: MediaValue; na
   const continueFrom = useStore((s) => s.continueFromLastFrame)
   const splitting = useStore((s) => s.splitting)
   const busy = useStore((s) => s.runId !== null)
+  const { hoverProps, videoProps } = useHoverPreview()
   const url = assetUrl(v.assetId)
   if (v.type === 'audio') return <div className="nmedia audio"><audio className="nodrag" src={url} controls preload="metadata" data-testid="out-audio" /></div>
   const open = () => openLightbox({ assetId: v.assetId, mime: v.mime, name, nodeId })
   // drag the result onto the canvas (a new input node) or onto another media node
   const drag = (e: React.DragEvent) => { e.stopPropagation(); startDrag(e, { type: v.type, assetId: v.assetId, mime: v.mime, name: name ? `${name}（结果）` : undefined }) }
   return (
-    <div className="nmedia" onDoubleClick={open}>
-      {v.type === 'image' ? <img className="media" src={url} alt={name ?? '图片'} draggable={false} loading="lazy" decoding="async" /> : <video className="media nodrag" src={url} controls preload="metadata" />}
+    <div className="nmedia" onDoubleClick={open} {...(v.type === 'video' ? hoverProps : {})}>
+      {v.type === 'image' ? <img className="media" src={url} alt={name ?? '图片'} draggable={false} loading="lazy" decoding="async" /> : <video className="media nodrag" src={url} controls preload="metadata" playsInline {...videoProps} />}
       <div className="media-tools">
         <span className="btn xs icon nodrag grip" draggable onDragStart={drag} role="button" tabIndex={-1} aria-label="拖出这个结果" title={`拖到画布上作为新的${v.type === 'image' ? '图片' : '视频'}节点，或拖到另一个${v.type === 'image' ? '图片' : '视频'}节点上替换`} data-testid="drag-result"><GripVertical /></span>
         <button className="btn xs icon nodrag" onClick={open} aria-label="全屏预览" title="全屏预览（双击也可）"><Expand /></button>

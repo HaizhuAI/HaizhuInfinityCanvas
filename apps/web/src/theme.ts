@@ -24,6 +24,13 @@ export function resolvedTheme(): 'dark' | 'light' { return document.documentElem
 export const viewPref = (k: 'minimap' | 'snap' | 'composer', def: boolean) => { const v = read(`hzc.${k}`); return v === null ? def : v === 'on' }
 export const setViewPref = (k: 'minimap' | 'snap' | 'composer', on: boolean) => write(`hzc.${k}`, on ? 'on' : 'off')
 
+/** canvas choices (rc.21): what a left drag on empty canvas does, and the background grid */
+export type CanvasTool = 'hand' | 'select'
+export type GridStyle = 'lines' | 'dots' | 'none'
+export const canvasToolPref = (): CanvasTool => (read('hzc.tool') === 'select' ? 'select' : 'hand')
+export const gridStylePref = (): GridStyle => { const v = read('hzc.grid'); return v === 'dots' || v === 'none' ? v : 'lines' }
+export const setCanvasPref = (k: 'tool' | 'grid', v: string) => write(`hzc.${k}`, v)
+
 export function inspectorPref() { return read(INSPECTOR_KEY) !== 'off' }
 export function setInspectorPref(on: boolean) { write(INSPECTOR_KEY, on ? 'on' : 'off') }
 

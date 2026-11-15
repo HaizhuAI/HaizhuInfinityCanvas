@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { useReactFlow, useViewport } from '@xyflow/react'
-import { Blocks, BookMarked, Camera, SquarePen, Grid3x3, LayoutGrid, Map as MapIcon, ChevronLeft, ChevronRight, Download, Images, LayoutDashboard, Maximize, Minus, Plus, Redo2, Settings as SettingsIcon, Undo2, X } from 'lucide-react'
-import type { NodeOutputs } from '@hzc/core'
+import { NodeToolbar, Position, useReactFlow, useViewport } from '@xyflow/react'
+import { useShallow } from 'zustand/react/shallow'
+import {
+  AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter,
+  Blocks, BookMarked, Camera, SquarePen, Grid3x3, Grip, Group, Hand, LayoutGrid, Magnet, Map as MapIcon, MousePointer2, ChevronLeft, ChevronRight, Download, Images, LayoutDashboard, Maximize, Minus, Plus, Redo2, Settings as SettingsIcon, Square, Undo2, X,
+} from 'lucide-react'
+import { isGroup, type ArrangeKind, type NodeOutputs } from '@hzc/core'
 import { redo, undo } from './history'
 import { MOD } from './Overlays'
 import { assetUrl } from './api'
@@ -37,14 +41,65 @@ export function Rail() {
   )
 }
 
-/** Lay the canvas out left to right, then fit it; undo restores the previous arrangement. */
-export function tidyCanvas(fitView: (o: { padding: number; maxZoom: number; duration: number }) => Promise<boolean> | unknown) {
+/**
+ * Lay the canvas out left to right, then fit it; undo restores the previous arrangement. With two or
+ * more nodes selected only those are arranged (from where the selection starts), the rest stay put.
+ */
+export function tidyCanvas(fitView: (o: { padding: number; maxZoom: number; duration: number; nodes?: { id: string }[] }) => Promise<boolean> | unknown) {
   const st = useStore.getState()
-  const moved = st.tidy()
+  const sel = st.nodes.filter((n) => n.selected && !isGroup(n))
+  const only = sel.length >= 2
+  const moved = st.tidy(only)
   if (!moved) { st.showToast('已经很整齐了'); return }
-  requestAnimationFrame(() => void fitView({ padding: 0.15, maxZoom: 1, duration: 350 }))
-  st.showToast(`已整理 ${moved} 个节点`, { action: { label: '撤销', run: () => void undo() } })
+  requestAnimationFrame(() => void fitView({ padding: 0.15, maxZoom: 1, duration: 350, nodes: only ? sel.map((n) => ({ id: n.id })) : undefined }))
+  st.showToast(only ? `已整理所选的 ${moved} 个节点` : `已整理 ${moved} 个节点`, { action: { label: '撤销', run: () => void undo() } })
 }
+
+const ARRANGE: { kind: ArrangeKind; label: string; Icon: typeof Blocks; sep?: boolean }[] = [
+  { kind: 'left', label: '左对齐', Icon: AlignStartVertical },
+  { kind: 'hcenter', label: '水平居中', Icon: AlignCenterVertical },
+  { kind: 'right', label: '右对齐', Icon: AlignEndVertical },
+  { kind: 'top', label: '顶对齐', Icon: AlignStartHorizontal, sep: true },
+  { kind: 'vcenter', label: '垂直居中', Icon: AlignCenterHorizontal },
+  { kind: 'bottom', label: '底对齐', Icon: AlignEndHorizontal },
+  { kind: 'hspace', label: '水平等距', Icon: AlignHorizontalDistributeCenter, sep: true },
+  { kind: 'vspace', label: '垂直等距', Icon: AlignVerticalDistributeCenter },
+]
+
+/**
+ * 多选工具条 (rc.21, after BeefTV's multi-select bar): above two or more selected nodes — align,
+ * space evenly, tidy just these, frame them in a group. Each is one undo step.
+ */
+export function SelectionBar() {
+  const ids = useStore(useShallow((s) => s.nodes.filter((n) => n.selected && !isGroup(n)).map((n) => n.id)))
+  const dragging = useStore((s) => s.nodes.some((n) => n.dragging))
+  const { fitView } = useReactFlow()
+  if (ids.length < 2) return null
+  const st = useStore.getState()
+  const arrange = (kind: ArrangeKind, label: string) => {
+    const moved = st.arrange(kind)
+    st.showToast(moved ? `${label}：移动了 ${moved} 个节点` : '已经是这样排的了', moved ? { action: { label: '撤销', run: () => void undo() } } : undefined)
+  }
+  return (
+    <NodeToolbar nodeId={ids} isVisible={!dragging} position={Position.Top} offset={16}>
+      <div className="selbar" role="toolbar" aria-label="对齐与排列" data-testid="selection-bar">
+        <span className="count">{ids.length} 个节点</span>
+        {ARRANGE.map(({ kind, label, Icon, sep }) => (
+          <span key={kind} className="selbar-item">
+            {(sep || kind === 'left') && <span className="sep" />}
+            <button className="btn ghost xs icon" onClick={() => arrange(kind, label)} disabled={(kind === 'hspace' || kind === 'vspace') && ids.length < 3} aria-label={label} title={label} data-testid={`arrange-${kind}`}><Icon /></button>
+          </span>
+        ))}
+        <span className="sep" />
+        <button className="btn ghost xs icon" onClick={() => tidyCanvas(fitView)} aria-label="整理所选" title="整理所选：按连线从左到右排好" data-testid="tidy-selection"><LayoutDashboard /></button>
+        <button className="btn ghost xs icon" onClick={() => { if (st.groupSelection()) st.showToast('已分组：拖动标题栏整组移动，双击标题改名') }} aria-label="分组" title={`分组（${MOD} G）`} data-testid="group-selection"><Group /></button>
+      </div>
+    </NodeToolbar>
+  )
+}
+
+const GRID_NEXT = { lines: 'dots', dots: 'none', none: 'lines' } as const
+const GRID_LABEL = { lines: '网格线', dots: '点阵', none: '无网格' } as const
 
 /** Floating zoom / fit / quick-add bar (replaces React Flow's default controls). */
 export function FloatingToolbar() {
@@ -58,10 +113,21 @@ export function FloatingToolbar() {
   const toggleView = useStore((s) => s.toggleView)
   const composerOpen = useStore((s) => s.composerOpen)
   const setComposerOpen = useStore((s) => s.setComposerOpen)
+  const tool = useStore((s) => s.canvasTool)
+  const setTool = useStore((s) => s.setCanvasTool)
+  const grid = useStore((s) => s.gridStyle)
+  const setGrid = useStore((s) => s.setGridStyle)
+  const GridIcon = grid === 'lines' ? Grid3x3 : grid === 'dots' ? Grip : Square
   return (
     <div className="ftoolbar" role="toolbar" aria-label="画布工具">
+      <div className="toolseg" role="radiogroup" aria-label="拖动空白处">
+        <button className={`btn ghost sm icon${tool === 'select' ? ' on' : ''}`} role="radio" aria-checked={tool === 'select'} onClick={() => setTool('select')} aria-label="选择" title="选择（V）：拖动空白处框选；按住空格或中键拖动画布" data-testid="tool-select"><MousePointer2 /></button>
+        <button className={`btn ghost sm icon${tool === 'hand' ? ' on' : ''}`} role="radio" aria-checked={tool === 'hand'} onClick={() => setTool('hand')} aria-label="抓手" title="抓手（H）：拖动空白处移动画布；Shift 拖动框选" data-testid="tool-hand"><Hand /></button>
+      </div>
+      <span className="sep" />
       <button className={`btn ghost sm icon${minimap ? ' on' : ''}`} onClick={() => toggleView('minimap')} aria-pressed={minimap} aria-label="小地图" title={minimap ? '隐藏小地图' : '显示小地图'} data-testid="toggle-minimap"><MapIcon /></button>
-      <button className={`btn ghost sm icon${snap ? ' on' : ''}`} onClick={() => toggleView('snap')} aria-pressed={snap} aria-label="网格吸附" title={snap ? '关闭网格吸附' : '开启网格吸附：拖动时对齐网格'} data-testid="toggle-snap"><Grid3x3 /></button>
+      <button className={`btn ghost sm icon${snap ? ' on' : ''}`} onClick={() => toggleView('snap')} aria-pressed={snap} aria-label="网格吸附" title={snap ? '关闭网格吸附' : '开启网格吸附：拖动时对齐网格'} data-testid="toggle-snap"><Magnet /></button>
+      <button className="btn ghost sm icon" onClick={() => setGrid(GRID_NEXT[grid])} aria-label={`背景：${GRID_LABEL[grid]}`} title={`背景：${GRID_LABEL[grid]}（点击换成${GRID_LABEL[GRID_NEXT[grid]]}）`} data-testid="grid-style" data-grid={grid}><GridIcon /></button>
       <span className="sep" />
       <button className="btn ghost sm icon" onClick={() => undo()} disabled={!canUndo} aria-label="撤销" title={`撤销（${MOD} Z）`} data-testid="undo"><Undo2 /></button>
       <button className="btn ghost sm icon" onClick={() => redo()} disabled={!canRedo} aria-label="重做" title={`重做（${MOD} Shift Z）`} data-testid="redo"><Redo2 /></button>

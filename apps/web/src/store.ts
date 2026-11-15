@@ -3,12 +3,12 @@ import {
   applyEdgeChanges, applyNodeChanges, addEdge,
   type Connection, type Edge, type EdgeChange, type Node, type NodeChange,
 } from '@xyflow/react'
-import { GROUP_TYPE, NODE_TYPE_MAP, MAX_SUBJECT_IMAGES, findFreeSpot, gridCells, subjectOf, subjectRefViews, type RefLook, addCompareVariants, checkConnection, dissolveCompare, groupMembers, isGroup, mergeGraphs, pickCompareWinner, same, type Shot, type Estimate, type GraphEdge, type GraphNode, type ModelKind, type ModelProfilePublic, type NodeRunState, type NodeVersion, type ProjectGraph } from '@hzc/core'
+import { GROUP_TYPE, NODE_TYPE_MAP, MAX_SUBJECT_IMAGES, arrangeNodes, findFreeSpot, type ArrangeKind, gridCells, subjectOf, subjectRefViews, type RefLook, addCompareVariants, checkConnection, dissolveCompare, groupMembers, isGroup, mergeGraphs, pickCompareWinner, same, type Shot, type Estimate, type GraphEdge, type GraphNode, type ModelKind, type ModelProfilePublic, type NodeRunState, type NodeVersion, type ProjectGraph } from '@hzc/core'
 import { ApiError, CLIENT_ID, api, assetUrl, auth, markBooted, type ChangeEvent, type Me, type AssetMeta, type Plan, type ProjectSummary, type SavedPrompt, type SkillMeta } from './api'
 import { preflight } from './preflight'
 import { tidyLayout } from './layout'
 import { instantiate, saveMyTemplate, type MyTemplate } from './myTemplates'
-import { setViewPref, viewPref } from './theme'
+import { canvasToolPref, gridStylePref, setCanvasPref, setViewPref, viewPref, type CanvasTool, type GridStyle } from './theme'
 import { clearDraft, readDraft, sameGraph, writeDraft } from './draft'
 
 export type CanvasNodeData = { label?: string; profileId?: string; text?: string; params?: Record<string, unknown>; assetId?: string; mime?: string; /** multi-model comparison group */ compare?: string; /** group frames: their size */ size?: { w: number; h: number } }
@@ -206,8 +206,15 @@ export interface State {
   clearAssistant: () => void
   /** add an approved assistant plan to the canvas; returns the new node ids */
   applyPlan: (turnIndex: number) => string[]
-  /** lay the canvas out left to right (one undo step); returns how many nodes moved */
-  tidy: () => number
+  /** lay the canvas — or only the selected nodes — out left to right (one undo step); returns how many nodes moved */
+  tidy: (onlySelected?: boolean) => number
+  /** 对齐与分布 (rc.21): align or space the selected nodes (one undo step); returns how many moved */
+  arrange: (kind: ArrangeKind) => number
+  /** left drag on empty canvas: pan (hand) or draw a selection box (select); the background grid */
+  canvasTool: CanvasTool
+  gridStyle: GridStyle
+  setCanvasTool: (t: CanvasTool) => void
+  setGridStyle: (g: GridStyle) => void
   /** arrow keys: move the selected nodes by (dx, dy); returns how many moved */
   nudge: (dx: number, dy: number) => number
 
@@ -290,6 +297,10 @@ export interface State {
   followRun: (runId: string) => Promise<void>
   /** bring in what changed on the server (an agent's edit), merged with the edits on screen */
   pullCanvas: (agent?: boolean) => Promise<void>
+  /** 版本记录 (rc.21): the panel, and going back to a kept version (what was there is kept first) */
+  historyOpen: boolean
+  setHistoryOpen: (o: boolean) => void
+  restoreSnapshot: (sid: string) => Promise<{ backupId: string; restored: { id: string; createdAt: string } } | null>
   /** listen for changes made elsewhere while this page is open */
   watchChanges: () => void
 }
@@ -302,7 +313,7 @@ export const useStore = create<State>((set, get) => ({
   saveState: 'idle', saveFailures: 0, saveBlocked: false, toast: null, settingsOpen: false, runStates: {}, runId: null, pendingRun: null, runQueue: [], storyboardEdit: null, timelineEdit: null, composerOpen: viewPref('composer', false),
   skills: [], palette: { open: false }, assets: [], leftPanel: 'library', lightbox: null, savedPrompts: [],
   versionLists: {}, runNodeIds: [], rightTab: 'inspector', assistantTurns: [], assistantBusy: false,
-  settingsIntent: null, account: null, accounts: false, ffmpegOk: null, maxParallel: 4, pendingCheck: null, focusRequest: null, compareSetup: null, compareView: null, shortcutsOpen: false, projectsOpen: false, minimap: viewPref('minimap', true), snap: viewPref('snap', false), canUndo: false, canRedo: false,
+  settingsIntent: null, account: null, accounts: false, ffmpegOk: null, maxParallel: 4, pendingCheck: null, focusRequest: null, compareSetup: null, compareView: null, shortcutsOpen: false, projectsOpen: false, historyOpen: false, minimap: viewPref('minimap', true), snap: viewPref('snap', false), canvasTool: canvasToolPref(), gridStyle: gridStylePref(), canUndo: false, canRedo: false,
 
   showToast: (text, opts) => {
     const t: Toast = { id: Date.now() + Math.random(), text, tone: opts?.tone, action: opts?.action }
@@ -335,6 +346,9 @@ export const useStore = create<State>((set, get) => ({
   openCompareView: (ids) => set({ compareView: ids && ids.length ? { ids } : null }),
   setShortcutsOpen: (o) => set({ shortcutsOpen: o }),
   setProjectsOpen: (o) => set({ projectsOpen: o }),
+  setHistoryOpen: (o) => set({ historyOpen: o }),
+  setCanvasTool: (t) => { setCanvasPref('tool', t); set({ canvasTool: t }) },
+  setGridStyle: (g) => { setCanvasPref('grid', g); set({ gridStyle: g }) },
   toggleView: (k) => { const on = !get()[k]; setViewPref(k, on); set({ [k]: on } as Pick<State, 'minimap' | 'snap'>) },
   async deleteProject(id) {
     await api.deleteProject(id)
@@ -627,9 +641,9 @@ export const useStore = create<State>((set, get) => ({
     return bound.map((n) => n.id)
   },
 
-  tidy: () => {
+  tidy: (onlySelected = false) => {
     const { edges } = get()
-    const nodes = get().nodes.filter((n) => !isGroup(n)) // frames keep their place
+    const nodes = get().nodes.filter((n) => !isGroup(n) && (!onlySelected || n.selected)) // frames keep their place
     if (nodes.length < 2) return 0
     const pos = tidyLayout(nodes, edges)
     let moved = 0
@@ -641,6 +655,13 @@ export const useStore = create<State>((set, get) => ({
     })
     if (moved) set({ nodes: next, saveState: 'dirty' })
     return moved
+  },
+
+  arrange: (kind) => {
+    const sel = get().nodes.filter((n) => n.selected && !isGroup(n))
+    const pos = arrangeNodes(sel, kind)
+    if (pos.size) set((st) => ({ nodes: st.nodes.map((n) => { const p = pos.get(n.id); return p ? { ...n, position: p } : n }), saveState: 'dirty' }))
+    return pos.size
   },
 
   insertGraph: (rawNodes, edges, select = true) => set((s) => {
@@ -995,6 +1016,27 @@ export const useStore = create<State>((set, get) => ({
     const local = get().saveState === 'dirty' || get().saveState === 'error'
     set((st) => ({ ...adoptGraph(merged, st.nodes, st.edges), saveState: local && !same(merged, p.graph) ? 'dirty' : st.saveState === 'error' ? 'dirty' : st.saveState }))
     if (agent && Date.now() - lastAgentToast > 8000) { lastAgentToast = Date.now(); get().showToast('Agent 修改了画布') }
+  },
+
+  async restoreSnapshot(sid) {
+    const { projectId } = get()
+    if (!projectId) return null
+    if (get().runId) { get().showToast('画布正在运行，等运行结束后再恢复', { tone: 'error' }); return null }
+    // the server keeps the canvas as it is before going back, so save what is on screen first
+    await get().save()
+    if (get().projectId !== projectId || get().saveState !== 'saved') { get().showToast('当前的修改还没保存成功，稍后再试', { tone: 'error' }); return null }
+    try {
+      const r = await api.restoreHistory(projectId, sid)
+      const p = await api.getProject(projectId)
+      if (get().projectId !== projectId) return null
+      // take the restored canvas as it is (no merging: going back is meant to replace)
+      Object.assign(sync, { base: p.graph, rev: p.updatedAt })
+      set((st) => ({ ...adoptGraph(p.graph, st.nodes, st.edges), saveState: 'saved' }))
+      return r
+    } catch (e) {
+      get().showToast(`恢复失败：${(e as Error).message.replace(/^\d{3} /, '')}`, { tone: 'error' })
+      return null
+    }
   },
 
   watchChanges() {
