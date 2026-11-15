@@ -373,6 +373,30 @@ const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'list_versions', title: '画布版本记录', annotations: { readOnlyHint: true },
+    description: 'Earlier versions of a canvas, newest first. One is kept automatically before a save replaces the canvas (at most every 5 minutes, and always before a save that removes many nodes), before a restore, and when someone saves one by hand. Use it to undo larger changes with restore_version.',
+    inputSchema: { type: 'object', required: ['project_id'], properties: { project_id: projectId } },
+    run: async (a, ctx) => {
+      const p = project(ctx, a)
+      return { versions: ctx.store.listSnapshots(p.id).map((v) => ({ version_id: v.id, at: v.createdAt, reason: v.reason, ...(v.label ? { label: v.label } : {}), nodes: v.nodes, edges: v.edges })) }
+    },
+  },
+  {
+    name: 'restore_version', title: '恢复画布版本', annotations: { destructiveHint: true },
+    description: 'Put a canvas back to an earlier version (version_id from list_versions). The canvas as it is now is kept first as a "before-restore" version, so this can itself be undone. Results of nodes that still exist are kept. Ask the person before restoring over their work.',
+    inputSchema: { type: 'object', required: ['project_id', 'version_id'], properties: { project_id: projectId, version_id: { type: 'string' } } },
+    run: async (a, ctx) => {
+      const p = project(ctx, a)
+      const snap = ctx.store.getSnapshot(p.id, String(a.version_id ?? ''))
+      if (!snap) throw new ToolError(`没有这个版本 ${String(a.version_id)}（用 list_versions 查看）`)
+      if (ctx.engine.isRunning(p.id)) throw new ToolError('画布正在运行，等运行结束（wait_for_run）后再恢复')
+      const backup = ctx.store.addSnapshot(p.id, p.graph, 'before-restore')
+      const saved = ctx.store.saveProject(p.id, { graph: snap.graph }, { snapshot: false })!
+      hubFor(ctx.store).emit({ kind: 'project', projectId: p.id, rev: saved.updatedAt, source: 'agent' })
+      return { restored: snap.createdAt, nodes: snap.nodes, edges: snap.edges, backup_version_id: backup.id, hint: 'To undo, restore backup_version_id.' }
+    },
+  },
+  {
     name: 'remove', title: '删除节点或连线', annotations: { destructiveHint: true },
     description: 'Delete nodes (with their wires) and / or single wires from a canvas.',
     inputSchema: {

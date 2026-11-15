@@ -28,6 +28,16 @@ export interface ProjectRow {
   updatedAt: string
 }
 
+/** why a canvas version was kept */
+export type SnapshotReason = 'auto' | 'before-delete' | 'manual' | 'before-restore'
+export interface SnapshotMeta { id: string; createdAt: string; reason: SnapshotReason; label?: string; nodes: number; edges: number }
+/** at most one automatic version per canvas this often */
+export const SNAPSHOT_EVERY_MS = 5 * 60_000
+/** removing this many nodes in one save keeps a version first, whenever */
+export const SNAPSHOT_BIG_DELETE = 5
+export const SNAPSHOT_KEEP = 30
+export const SNAPSHOT_KEEP_MANUAL = 20
+
 export interface JobRow {
   id: string
   projectId: string
@@ -92,6 +102,11 @@ export class Store {
       CREATE TABLE IF NOT EXISTS prompts (
         id TEXT PRIMARY KEY, title TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS project_snapshots (
+        id TEXT PRIMARY KEY, project_id TEXT NOT NULL, created_at TEXT NOT NULL, reason TEXT NOT NULL,
+        label TEXT, nodes INTEGER NOT NULL, edges INTEGER NOT NULL, graph TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS project_snapshots_by_project ON project_snapshots (project_id, created_at);
       CREATE TABLE IF NOT EXISTS node_versions (
         project_id TEXT NOT NULL, node_id TEXT NOT NULL, seq INTEGER NOT NULL, cache_key TEXT NOT NULL,
         outputs TEXT NOT NULL, finished_at TEXT NOT NULL,
@@ -351,9 +366,11 @@ export class Store {
     return this.getProject(id)!
   }
 
-  saveProject(id: string, patch: { name?: string; graph?: ProjectGraph }) {
+  saveProject(id: string, patch: { name?: string; graph?: ProjectGraph }, opts: { snapshot?: boolean } = {}) {
     const cur = this.getProject(id)
     if (!cur) return undefined
+    // version history (rc.21): keep the state being replaced, now and then and before big deletions
+    if (patch.graph && opts.snapshot !== false) this.snapshotBeforeSave(cur, patch.graph)
     // updated_at is the canvas's revision (pages send it back to detect edits made elsewhere): always moves forward
     const now = Math.max(Date.now(), Date.parse(cur.updatedAt) + 1)
     this.db.prepare('UPDATE projects SET name=?, graph=?, updated_at=? WHERE id=?').run(
@@ -362,7 +379,57 @@ export class Store {
     return this.getProject(id)!
   }
 
+  // ---------- canvas version history (rc.21)
+  /**
+   * Before a save replaces the canvas, keep what was there when: there is no version yet, the newest is
+   * at least SNAPSHOT_EVERY_MS old, or the save removes a lot (SNAPSHOT_BIG_DELETE nodes or a third of
+   * them). An identical copy of the newest version is not kept twice.
+   */
+  private snapshotBeforeSave(cur: ProjectRow, next: ProjectGraph) {
+    const before = cur.graph
+    if (!before.nodes.length) return
+    const was = JSON.stringify(before)
+    if (was === JSON.stringify(next) || was.length > 8 * 1024 * 1024) return
+    const last = this.db.prepare('SELECT created_at, graph FROM project_snapshots WHERE project_id = ? ORDER BY created_at DESC LIMIT 1').get(cur.id) as { created_at: string; graph: string } | undefined
+    if (last?.graph === was) return
+    const removed = before.nodes.length - next.nodes.length
+    const bigDelete = removed >= SNAPSHOT_BIG_DELETE || (removed > 0 && removed >= before.nodes.length / 3 && before.nodes.length >= 3)
+    const due = !last || Date.now() - Date.parse(last.created_at) >= SNAPSHOT_EVERY_MS
+    if (bigDelete || due) this.addSnapshot(cur.id, before, bigDelete ? 'before-delete' : 'auto')
+  }
+
+  addSnapshot(projectId: string, graph: ProjectGraph, reason: SnapshotReason, label?: string): SnapshotMeta {
+    const id = randomUUID()
+    // strictly increasing per canvas, so the newest is always last even within one millisecond
+    const prev = this.db.prepare('SELECT created_at FROM project_snapshots WHERE project_id = ? ORDER BY created_at DESC LIMIT 1').get(projectId) as { created_at: string } | undefined
+    const at = new Date(Math.max(Date.now(), prev ? Date.parse(prev.created_at) + 1 : 0)).toISOString()
+    const nodes = graph.nodes.filter((n) => n.type !== 'group').length
+    this.db.prepare('INSERT INTO project_snapshots (id, project_id, created_at, reason, label, nodes, edges, graph) VALUES (?,?,?,?,?,?,?,?)').run(
+      id, projectId, at, reason, label?.slice(0, 60) ?? null, nodes, graph.edges.length, JSON.stringify(graph),
+    )
+    // keep the newest automatic versions; versions saved by hand and restore backups are kept longer
+    const prune = (reasons: string, keep: number) => this.db.prepare(
+      `DELETE FROM project_snapshots WHERE project_id = ? AND reason IN (${reasons}) AND id NOT IN (SELECT id FROM project_snapshots WHERE project_id = ? AND reason IN (${reasons}) ORDER BY created_at DESC LIMIT ?)`,
+    ).run(projectId, projectId, keep)
+    prune("'auto','before-delete'", SNAPSHOT_KEEP)
+    prune("'manual','before-restore'", SNAPSHOT_KEEP_MANUAL)
+    return { id, createdAt: at, reason, label: label?.slice(0, 60), nodes, edges: graph.edges.length }
+  }
+
+  listSnapshots(projectId: string): SnapshotMeta[] {
+    return (this.db.prepare('SELECT id, created_at, reason, label, nodes, edges FROM project_snapshots WHERE project_id = ? ORDER BY created_at DESC').all(projectId) as Record<string, unknown>[]).map((r) => ({
+      id: String(r.id), createdAt: String(r.created_at), reason: r.reason as SnapshotReason, ...(r.label ? { label: String(r.label) } : {}), nodes: Number(r.nodes), edges: Number(r.edges),
+    }))
+  }
+
+  getSnapshot(projectId: string, id: string): (SnapshotMeta & { graph: ProjectGraph }) | undefined {
+    const r = this.db.prepare('SELECT * FROM project_snapshots WHERE project_id = ? AND id = ?').get(projectId, id) as Record<string, unknown> | undefined
+    if (!r) return undefined
+    return { id: String(r.id), createdAt: String(r.created_at), reason: r.reason as SnapshotReason, ...(r.label ? { label: String(r.label) } : {}), nodes: Number(r.nodes), edges: Number(r.edges), graph: JSON.parse(String(r.graph)) as ProjectGraph }
+  }
+
   deleteProject(id: string) {
+    this.db.prepare('DELETE FROM project_snapshots WHERE project_id = ?').run(id)
     this.db.prepare('DELETE FROM node_outputs WHERE project_id = ?').run(id)
     this.db.prepare('DELETE FROM node_versions WHERE project_id = ?').run(id)
     return this.db.prepare('DELETE FROM projects WHERE id = ?').run(id).changes > 0

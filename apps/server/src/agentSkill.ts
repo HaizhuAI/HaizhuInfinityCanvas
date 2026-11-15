@@ -36,8 +36,9 @@ description: 用海柱无限画布（Haizhu Infinity Canvas）制作图片、视
 - 不要绕过费用确认：会花钱的运行一定先 \`estimate\` 并征得用户同意。
 - 不编造节点 ID、端口或参数；以工具返回的为准。改动前先 \`get_canvas\`，因为用户可能刚在应用里改过。
 - 删除（\`remove\`）只删用户要求的内容。
+- 改坏了：\`list_versions\` 列出画布的历史版本（大改动前会自动保存），\`restore_version\` 恢复到某个版本——恢复前会先把当前内容存为一个版本，所以可以再撤回。恢复前先问用户。
 - 拿不到 API Key 是正常的：模型由用户在应用里配置。
 `
 
 /** every MCP tool the skill mentions, for the test that keeps the two in step */
-export const AGENT_SKILL_TOOLS = ['list_projects', 'create_project', 'get_canvas', 'list_models', 'list_node_types', 'prompt_guide', 'add_nodes', 'update_node', 'group_nodes', 'estimate', 'run', 'wait_for_run', 'get_results', 'view_asset', 'pick_result', 'import_drama', 'split_shots', 'upload_asset', 'remove']
+export const AGENT_SKILL_TOOLS = ['list_projects', 'create_project', 'get_canvas', 'list_models', 'list_node_types', 'prompt_guide', 'add_nodes', 'update_node', 'group_nodes', 'estimate', 'run', 'wait_for_run', 'get_results', 'view_asset', 'pick_result', 'import_drama', 'split_shots', 'upload_asset', 'remove', 'list_versions', 'restore_version']

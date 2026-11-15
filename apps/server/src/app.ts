@@ -193,6 +193,36 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return p
   })
 
+  // ---- canvas version history (rc.21): kept automatically before saves replace the canvas, or by hand
+  app.get<{ Params: { id: string } }>('/api/projects/:id/history', async (req, reply) =>
+    ws(req).store.getProject(req.params.id) ? ws(req).store.listSnapshots(req.params.id) : reply.code(404).send({ error: 'not found' }))
+
+  app.get<{ Params: { id: string; sid: string } }>('/api/projects/:id/history/:sid', async (req, reply) =>
+    ws(req).store.getSnapshot(req.params.id, req.params.sid) ?? reply.code(404).send({ error: 'not found' }))
+
+  // keep the canvas as it is now, with an optional name
+  app.post<{ Params: { id: string }; Body: { label?: unknown } }>('/api/projects/:id/history', async (req, reply) => {
+    const { store } = ws(req)
+    const p = store.getProject(req.params.id)
+    if (!p) return reply.code(404).send({ error: 'not found' })
+    const label = typeof req.body?.label === 'string' && req.body.label.trim() ? req.body.label.trim() : undefined
+    return reply.code(201).send(store.addSnapshot(p.id, p.graph, 'manual', label))
+  })
+
+  // go back to a version: the canvas as it is now is kept first ("恢复前备份"), so this can be undone
+  app.post<{ Params: { id: string; sid: string } }>('/api/projects/:id/history/:sid/restore', async (req, reply) => {
+    const w = ws(req)
+    const p = w.store.getProject(req.params.id)
+    const snap = p && w.store.getSnapshot(p.id, req.params.sid)
+    if (!p || !snap) return reply.code(404).send({ error: 'not found' })
+    if (w.engine.isRunning(p.id)) return reply.code(409).send({ error: '画布正在运行，等运行结束后再恢复' })
+    const backup = w.store.addSnapshot(p.id, p.graph, 'before-restore')
+    const saved = w.store.saveProject(p.id, { graph: snap.graph }, { snapshot: false })!
+    const client = req.headers['x-hzc-client']
+    hubFor(w.store).emit({ kind: 'project', projectId: p.id, rev: saved.updatedAt, source: typeof client === 'string' ? client.slice(0, 64) : undefined })
+    return { rev: saved.updatedAt, backupId: backup.id, restored: { id: snap.id, createdAt: snap.createdAt } }
+  })
+
   app.post<{ Params: { id: string }; Body: { name?: unknown } }>('/api/projects/:id/duplicate', async (req, reply) => {
     const name = typeof req.body?.name === 'string' && req.body.name.trim() ? req.body.name.trim().slice(0, 100) : undefined
     const p = ws(req).store.duplicateProject(req.params.id, name)
