@@ -3,8 +3,8 @@ import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { ModelProfile, ModelProfileInput, ProjectGraph } from '@hzc/core'
-import { EMPTY_GRAPH } from '@hzc/core'
+import type { ModelProfile, ModelProfileInput, ProjectGraph, ResultTag } from '@hzc/core'
+import { EMPTY_GRAPH, isResultTag } from '@hzc/core'
 import { SecretError, type SecretBox } from './secrets'
 
 /** first image (or video) value anywhere in a node's outputs */
@@ -15,6 +15,8 @@ function mediaIn(outputs: Record<string, { type?: string; assetId?: string; mime
 
 /** generations kept per node (result versions) */
 export const MAX_VERSIONS = 30
+/** cached batch entries kept per node */
+export const MAX_BATCH_KEPT = 500
 
 // Loaded at runtime via require so bundlers (tsup/esbuild) cannot strip the `node:` prefix,
 // which would turn the import into the non-existent "sqlite" package.
@@ -112,6 +114,15 @@ export class Store {
         outputs TEXT NOT NULL, finished_at TEXT NOT NULL,
         PRIMARY KEY (project_id, node_id, seq)
       );
+      CREATE TABLE IF NOT EXISTS batch_outputs (
+        project_id TEXT NOT NULL, node_id TEXT NOT NULL, cache_key TEXT NOT NULL,
+        outputs TEXT NOT NULL, finished_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, node_id, cache_key)
+      );
+      CREATE TABLE IF NOT EXISTS result_tags (
+        project_id TEXT NOT NULL, node_id TEXT NOT NULL, result_key TEXT NOT NULL, tag TEXT NOT NULL, updated_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, node_id, result_key)
+      );
     `)
     // migrations for databases created by earlier betas
     const cols = (this.db.prepare('PRAGMA table_info(profiles)').all() as { name: string }[]).map((c) => c.name)
@@ -197,6 +208,32 @@ export class Store {
 
   setNodeOutput(projectId: string, nodeId: string, cacheKey: string, outputs: unknown) {
     this.db.prepare('INSERT OR REPLACE INTO node_outputs VALUES (?,?,?,?,?)').run(projectId, nodeId, cacheKey, JSON.stringify(outputs), new Date().toISOString())
+  }
+
+  // ---------- batch entries (rc.22): the result of one entry of a node that runs once per entry,
+  // found by its own cache key — reordering or adding lines reuses what each line already made
+  getBatchOutput(projectId: string, nodeId: string, cacheKey: string) {
+    const r = this.db.prepare('SELECT outputs FROM batch_outputs WHERE project_id = ? AND node_id = ? AND cache_key = ?').get(projectId, nodeId, cacheKey) as { outputs: string } | undefined
+    return r ? (JSON.parse(r.outputs) as Record<string, unknown[]>) : undefined
+  }
+
+  /** keeps the newest MAX_BATCH_KEPT entries per node */
+  setBatchOutput(projectId: string, nodeId: string, cacheKey: string, outputs: unknown) {
+    this.db.prepare('INSERT OR REPLACE INTO batch_outputs VALUES (?,?,?,?,?)').run(projectId, nodeId, cacheKey, JSON.stringify(outputs), new Date().toISOString())
+    this.db.prepare(`DELETE FROM batch_outputs WHERE project_id = ? AND node_id = ? AND cache_key NOT IN
+      (SELECT cache_key FROM batch_outputs WHERE project_id = ? AND node_id = ? ORDER BY finished_at DESC LIMIT ?)`).run(projectId, nodeId, projectId, nodeId, MAX_BATCH_KEPT)
+  }
+
+  // ---------- review tags (rc.22): 好 / 待定 / 不要 on a node's results, by file (or by text)
+  listResultTags(projectId: string, nodeId: string): Record<string, ResultTag> {
+    const rows = this.db.prepare('SELECT result_key, tag FROM result_tags WHERE project_id = ? AND node_id = ?').all(projectId, nodeId) as { result_key: string; tag: string }[]
+    return Object.fromEntries(rows.filter((r) => isResultTag(r.tag)).map((r) => [r.result_key, r.tag as ResultTag]))
+  }
+
+  /** tag null clears it */
+  setResultTag(projectId: string, nodeId: string, key: string, tag: ResultTag | null) {
+    if (tag === null) this.db.prepare('DELETE FROM result_tags WHERE project_id = ? AND node_id = ? AND result_key = ?').run(projectId, nodeId, key)
+    else this.db.prepare('INSERT OR REPLACE INTO result_tags VALUES (?,?,?,?,?)').run(projectId, nodeId, key, tag, new Date().toISOString())
   }
 
   // ---------- saved prompts (the prompt library's favourites)
@@ -351,6 +388,7 @@ export class Store {
     if (!src) return undefined
     const copy = this.createProject(name ?? `${src.name} 副本`, src.graph)
     for (const o of this.listNodeOutputsForBundle(id)) this.setNodeOutput(copy.id, o.nodeId, o.cacheKey, o.outputs)
+    this.db.prepare('INSERT INTO result_tags SELECT ?, node_id, result_key, tag, updated_at FROM result_tags WHERE project_id = ?').run(copy.id, id)
     return copy
   }
 
@@ -432,6 +470,8 @@ export class Store {
     this.db.prepare('DELETE FROM project_snapshots WHERE project_id = ?').run(id)
     this.db.prepare('DELETE FROM node_outputs WHERE project_id = ?').run(id)
     this.db.prepare('DELETE FROM node_versions WHERE project_id = ?').run(id)
+    this.db.prepare('DELETE FROM batch_outputs WHERE project_id = ?').run(id)
+    this.db.prepare('DELETE FROM result_tags WHERE project_id = ?').run(id)
     return this.db.prepare('DELETE FROM projects WHERE id = ?').run(id).changes > 0
   }
 

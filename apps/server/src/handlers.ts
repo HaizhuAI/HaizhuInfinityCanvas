@@ -2,7 +2,7 @@ import {
   ASPECT_RATIOS, extractJson, variationCount, resolveMentions, shotsPromptText, subjectOf, subjectsOf, normalizeStoryboard, StoryboardParseError, videoReverseInstruction, type Shot,
   DEFAULT_VLM_INSTRUCTION, NODE_TYPE_MAP, REVERSE_LANGS, REVERSE_STYLES, pickReversed, reversePromptInstruction, splitReversedPrompt, valuesOfType, valuesToText,
   type GraphNode, type ModelProfile, type ProjectGraph, type NodeOutputs, type PortValue, type ReverseLang, type ReverseStyle,
-  timelineOf, timelineOrder,
+  timelineOf, timelineOrder, BATCH_PORT, batchContents,
 } from '@hzc/core'
 import type { AssetStore } from './assets'
 import { chatAdapterFor, ProviderError, type ChatAdapter } from './providers'
@@ -236,6 +236,11 @@ export function directorContract(o: { shots: number; lang: 'zh' | 'en'; aspect?:
 export const HANDLERS: Record<string, Handler> = {
   text: async ({ node }) => ({ out: [{ type: 'text', text: node.data.text ?? '' }] }),
   subject: async ({ node }) => ({ out: (subjectOf(node)?.images ?? []).map((i) => ({ type: 'image', assetId: i.assetId, mime: i.mime }) as PortValue) }),
+  // the engine expands batches itself (one run per entry); called on its own, a batch is its entries
+  batch: async ({ node }) => {
+    const c = batchContents(node)
+    return { [BATCH_PORT[c.kind]]: c.entries.slice(0, c.limit).map((e) => e.value) }
+  },
   image: media('image'),
   video: media('video'),
   audio: media('audio'),

@@ -3,7 +3,7 @@ import fastifyStatic from '@fastify/static'
 import { createReadStream, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import { ADAPTERS, sanitizeEditedStoryboard, shotsPromptText, StoryboardParseError, type Shot, cleanOptimizedPrompt, isOptimizeLang, optimizePromptRequest, promptFamily, PROMPT_FAMILY_LABEL, validateProfileInput, type AdapterId, type ModelKind, type ProjectGraph } from '@hzc/core'
+import { ADAPTERS, sanitizeEditedStoryboard, shotsPromptText, StoryboardParseError, type Shot, cleanOptimizedPrompt, isOptimizeLang, optimizePromptRequest, promptFamily, PROMPT_FAMILY_LABEL, validateProfileInput, type AdapterId, type ModelKind, type ProjectGraph, isResultKey, isResultTag } from '@hzc/core'
 import type { Store } from './db'
 import { QuotaError, type AssetStore } from './assets'
 import type { Engine } from './engine'
@@ -618,11 +618,27 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const list = (cur?.outputs as Record<string, unknown[]> | undefined)?.[port]
     const index = Number(req.body?.index)
     if (!cur || !Array.isArray(list) || !Number.isInteger(index) || index < 0 || index >= list.length) return reply.code(400).send({ error: 'no such result' })
+    // a node that ran once per batch entry passes each entry's result on: keeping one would drop the rest
+    if (list.some((v) => !!(v as { batch?: unknown })?.batch)) return reply.code(400).send({ error: '这是批量结果（每条一个），不能只选用其中一个：在「复核」里给结果打标签，或切换整个版本' })
     const outputs = { ...(cur.outputs as Record<string, unknown[]>), [port]: [list[index]] }
     store.setNodeOutput(req.params.id, req.params.nodeId, cur.cacheKey, outputs)
     const versions = store.addNodeVersion(req.params.id, req.params.nodeId, cur.cacheKey, outputs)
     const now = store.getNodeOutput(req.params.id, req.params.nodeId)!
     return { outputs: now.outputs, finishedAt: now.finishedAt, versions }
+  })
+
+  // ---- review mode (rc.22): 好 / 待定 / 不要 on a node's results (by file, or by text)
+  app.get<{ Params: { id: string; nodeId: string } }>('/api/projects/:id/nodes/:nodeId/tags', async (req, reply) =>
+    ws(req).store.getProject(req.params.id) ? { tags: ws(req).store.listResultTags(req.params.id, req.params.nodeId) } : reply.code(404).send({ error: 'not found' }))
+
+  app.put<{ Params: { id: string; nodeId: string }; Body: { key?: unknown; tag?: unknown } }>('/api/projects/:id/nodes/:nodeId/tags', async (req, reply) => {
+    const { store } = ws(req)
+    const p = store.getProject(req.params.id)
+    if (!p || !p.graph.nodes.some((n) => n.id === req.params.nodeId)) return reply.code(404).send({ error: 'not found' })
+    const key = req.body?.key, tag = req.body?.tag ?? null
+    if (!isResultKey(key) || (tag !== null && !isResultTag(tag))) return reply.code(400).send({ error: 'tag must be good, maybe, reject or null' })
+    store.setResultTag(req.params.id, req.params.nodeId, key, tag)
+    return { tags: store.listResultTags(req.params.id, req.params.nodeId) }
   })
 
   // ---- agents: MCP (Streamable HTTP, JSON answers) and its access key

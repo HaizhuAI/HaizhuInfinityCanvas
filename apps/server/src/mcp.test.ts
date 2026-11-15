@@ -163,6 +163,39 @@ describe('MCP tools', () => {
     expect(removed).toEqual({ removed_nodes: 1, removed_edges: 1 })
   })
 
+  it('rc.22: an agent builds a batch, sees the entries in the estimate, runs it and tags the results', async () => {
+    store.createProfile({ name: '画图', kind: 'image', adapter: 'openai-compat', endpoint: M, model: 'gpt-image-1', apiKey: 'k', cost: { amount: 0.3, currency: 'CNY' } })
+    const { project_id } = await tool('create_project', { name: '批量' })
+    const added = await tool('add_nodes', {
+      project_id,
+      nodes: [{ key: 'list', type: 'batch', text: '橘猫\n黑猫\n白猫', params: { source: 'lines', limit: 2, files: [] } }, { key: 'pic', type: 'image-gen' }],
+      edges: [{ from: 'list', to: 'pic', to_port: 'prompt' }],
+    })
+    expect(added.warnings ?? []).toEqual([])
+    const est = await tool('estimate', { project_id })
+    expect(est.calls).toEqual([expect.objectContaining({ node_id: added.created.pic, entries: 2, reused_entries: 0, cost: { amount: 0.6, currency: 'CNY' } })])
+    const done = await tool('run', { project_id, confirm_cost: true, wait_seconds: 30 })
+    expect(done.status).toBe('done')
+    expect(done.nodes.find((n: any) => n.node_id === added.created.pic).entries).toEqual({ total: 2, done: 2, reused: 0 })
+    expect(prompts.sort()).toEqual(['橘猫', '黑猫'])
+    const res = await tool('get_results', { project_id, node_ids: [added.created.pic] })
+    const outs = res.results[0].outputs.out
+    expect(outs.map((o: any) => o.entry)).toEqual(['橘猫', '黑猫'])
+    expect((await tool('pick_result', { project_id, node_id: added.created.pic, index: 0 })).error).toMatch(/批量结果/)
+    const tagged = await tool('tag_results', { project_id, node_id: added.created.pic, tags: [{ result_key: outs[0].result_key, tag: 'good' }, { result_key: outs[1].result_key, tag: 'reject' }] })
+    expect(tagged.tags).toEqual({ [outs[0].result_key]: 'good', [outs[1].result_key]: 'reject' })
+    const again = await tool('get_results', { project_id, node_ids: [added.created.pic] })
+    expect(again.results[0].outputs.out.map((o: any) => o.tag)).toEqual(['good', 'reject'])
+    expect((await tool('tag_results', { project_id, node_id: added.created.pic, tags: [{ result_key: 'nope', tag: 'good' }] })).error).toMatch(/result_key/)
+    // a file batch from asset ids: all of one kind
+    const up = await tool('upload_asset', { data_base64: PNG.toString('base64'), mime: 'image/png', name: 'a.png' })
+    const files = await tool('update_node', { project_id, node_id: added.created.list, params: { source: 'files', files: [up.asset_id, up.asset_id] } })
+    expect(files.warnings ?? []).toEqual([])
+    expect(store.getProject(project_id)!.graph.nodes.find((n) => n.id === added.created.list)!.data.params!.files).toEqual([
+      { assetId: up.asset_id, mime: 'image/png', name: 'a.png' }, { assetId: up.asset_id, mime: 'image/png', name: 'a.png' },
+    ])
+  })
+
   it('uploads local files as input nodes and subjects; prompt_guide follows the target model', async () => {
     store.createProfile({ name: 'Seedance', kind: 'video', adapter: 'ark', endpoint: 'http://127.0.0.1:9/ark', model: 'doubao-seedance-2-5', apiKey: 'k' })
     const { project_id } = await tool('create_project', { name: 'x' })

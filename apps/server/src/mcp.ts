@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, isAbsolute, join } from 'node:path'
 import {
-  videoCaps, NODE_TYPES, NODE_TYPE_MAP, PROMPT_FAMILY_LABEL, groupMembers, isGroup, promptFamily, promptGuide,
+  videoCaps, MAX_BATCH_RUNS, isResultKey, isResultTag, resultKey, type ResultTag, NODE_TYPES, NODE_TYPE_MAP, PROMPT_FAMILY_LABEL, groupMembers, isGroup, promptFamily, promptGuide,
   type NodeOutputs, type NodeRunState, type PortValue, type ProjectGraph, type RunEvent,
 } from '@hzc/core'
 import type { Store } from './db'
@@ -59,6 +59,8 @@ export const MCP_INSTRUCTIONS = [
   'Prompts: before writing an image or video prompt call prompt_guide for the target node or model and follow its rules. With a first frame wired in, describe only motion and camera.',
   'Wiring: text → a generation node\'s prompt port; images → ref (references) or first / last (video frames); a director node turns an idea into a storyboard; a subject node (params.name, text = description, params.images = asset ids) can be referenced as @name in any prompt.',
   'Files: upload_asset brings a picture, video or audio in (optionally as an input node). Results are assets: view_asset shows images (and frames of videos) to you.',
+  'Batches: a batch node (params.source lines | files | csv; text = the lines or the CSV; params.files = asset ids) makes every node downstream of it run once per entry — estimate shows how many entries and how many are reused. Two batches meeting at one node are crossed (every combination) unless that node has params.batchJoin: "zip" (pair in order). Preview and export nodes take all entries at once. Results say which entry they came from (entry).',
+  'Review: get_results gives each result a result_key and its review tag; tag_results marks results good / maybe / reject (the person sees the same tags in 复核).',
   'Node ids look like n_xxxx; in add_nodes, refer to nodes created in the same call by your own keys and to existing nodes by id. group_nodes frames nodes in a named group; an export node\'s params.order / params.trims set its timeline (clip order and in / out points).',
 ].join('\n')
 
@@ -87,22 +89,25 @@ function saveGraph(ctx: McpContext, projectId: string, graph: ProjectGraph) {
   return p
 }
 
-function valueSummary(v: PortValue, ctx: McpContext, full: boolean): Json {
+function valueSummary(v: PortValue, ctx: McpContext, full: boolean, tags?: Record<string, string>): Json {
+  const extra: Json = {}
+  if (v.batch) extra.entry = v.batch.label
+  if (tags) { const key = resultKey(v); extra.result_key = key; if (tags[key]) extra.tag = tags[key] }
   switch (v.type) {
-    case 'text': return { type: 'text', text: full ? clip(v.text, 20000) : clip(v.text, 300) }
-    case 'storyboard': return full ? { type: 'storyboard', title: v.title, shots: v.shots } : { type: 'storyboard', title: v.title, shots: v.shots.length }
+    case 'text': return { type: 'text', text: full ? clip(v.text, 20000) : clip(v.text, 300), ...extra }
+    case 'storyboard': return full ? { type: 'storyboard', title: v.title, shots: v.shots, ...extra } : { type: 'storyboard', title: v.title, shots: v.shots.length, ...extra }
     default: {
       const out: Json = { type: v.type, asset_id: v.assetId, mime: v.mime }
       if ('name' in v && v.name) out.name = v.name
       if (full && ctx.localFiles) { const a = ctx.assets.get(v.assetId); if (a) out.path = a.file }
-      return out
+      return { ...out, ...extra }
     }
   }
 }
 
-function outputsSummary(o: NodeOutputs, ctx: McpContext, full: boolean): Json {
+function outputsSummary(o: NodeOutputs, ctx: McpContext, full: boolean, tags?: Record<string, string>): Json {
   const out: Json = {}
-  for (const [port, vals] of Object.entries(o)) if (Array.isArray(vals) && vals.length) out[port] = vals.map((v) => valueSummary(v, ctx, full))
+  for (const [port, vals] of Object.entries(o)) if (Array.isArray(vals) && vals.length) out[port] = vals.map((v) => valueSummary(v, ctx, full, tags))
   return out
 }
 
@@ -132,6 +137,7 @@ async function waitRun(ctx: McpContext, runId: string, timeoutMs: number): Promi
     const row: Json = { node_id: id, label: n?.data.label ?? n?.type, status: st.status }
     if (st.error) row.error = st.error
     if (st.progress && st.status === 'running') row.progress = st.progress
+    if (st.batch) row.entries = { total: st.batch.total, done: st.batch.done, reused: st.batch.cached, ...(st.batch.failed.length ? { failed: st.batch.failed } : {}) }
     if (st.outputs && (st.status === 'done' || st.status === 'cached')) row.result = outputsSummary(st.outputs, ctx, false)
     return row
   })
@@ -516,7 +522,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'get_results', title: '读取结果', annotations: { readOnlyHint: true },
-    description: 'The current results of nodes: full text, storyboards (all shots), and media as asset ids (with a local file path when the canvas runs on this machine).',
+    description: 'The current results of nodes: full text, storyboards (all shots), and media as asset ids (with a local file path when the canvas runs on this machine). Each result has a result_key (for tag_results), its review tag if any, and the batch entry it came from.',
     inputSchema: { type: 'object', required: ['project_id'], properties: { project_id: projectId, node_ids: { type: 'array', items: { type: 'string' }, description: 'default: every node with a result' } } },
     run: async (a, ctx) => {
       const p = project(ctx, a)
@@ -525,7 +531,7 @@ const TOOLS: Tool[] = [
       return {
         results: rows.map((o) => {
           const n = p.graph.nodes.find((x) => x.id === o.nodeId)
-          return { node_id: o.nodeId, label: n?.data.label ?? n?.type, type: n?.type, finished_at: o.finishedAt, versions: o.versions, outputs: outputsSummary(o.outputs as NodeOutputs, ctx, true) }
+          return { node_id: o.nodeId, label: n?.data.label ?? n?.type, type: n?.type, finished_at: o.finishedAt, versions: o.versions, outputs: outputsSummary(o.outputs as NodeOutputs, ctx, true, ctx.store.listResultTags(p.id, o.nodeId)) }
         }).filter((r) => r.type),
       }
     },
@@ -567,11 +573,35 @@ const TOOLS: Tool[] = [
       const list = (cur?.outputs as Record<string, unknown[]> | undefined)?.out
       const index = Number(a.index)
       if (!cur || !Array.isArray(list) || !Number.isInteger(index) || index < 0 || index >= list.length) throw new ToolError('没有这个结果')
+      if (list.some((v) => !!(v as { batch?: unknown })?.batch)) throw new ToolError('这是批量结果（每条一个），不能只选用其中一个：用 tag_results 标记好的结果')
       const outputs = { ...(cur.outputs as Record<string, unknown[]>), out: [list[index]] }
       ctx.store.setNodeOutput(p.id, nodeId, cur.cacheKey, outputs)
       ctx.store.addNodeVersion(p.id, nodeId, cur.cacheKey, outputs)
       hubFor(ctx.store).emit({ kind: 'outputs', projectId: p.id, nodeIds: [nodeId] })
       return { ok: true }
+    },
+  },
+  {
+    name: 'tag_results', title: '标记结果',
+    description: 'Review: mark results of a node good / maybe / reject (or none to clear), by the result_key get_results gives each result. The person sees the same tags in 复核 (review mode).',
+    inputSchema: {
+      type: 'object', required: ['project_id', 'node_id', 'tags'],
+      properties: {
+        project_id: projectId, node_id: { type: 'string' },
+        tags: { type: 'array', maxItems: 200, items: { type: 'object', required: ['result_key', 'tag'], properties: { result_key: { type: 'string' }, tag: { type: 'string', enum: ['good', 'maybe', 'reject', 'none'] } } } },
+      },
+    },
+    run: async (a, ctx) => {
+      const p = project(ctx, a)
+      const nodeId = need(a, 'node_id')
+      if (!p.graph.nodes.some((n) => n.id === nodeId)) throw new ToolError(`画布上没有节点 ${nodeId}`)
+      const list = Array.isArray(a.tags) ? (a.tags as Json[]).slice(0, 200) : []
+      if (!list.length) throw new ToolError('tags 需要至少一项 { result_key, tag }')
+      const bad = list.filter((t) => !isResultKey(t.result_key) || !(t.tag === 'none' || isResultTag(t.tag)))
+      if (bad.length) throw new ToolError('result_key 用 get_results 返回的值；tag 是 good / maybe / reject / none')
+      for (const t of list) ctx.store.setResultTag(p.id, nodeId, t.result_key as string, t.tag === 'none' ? null : (t.tag as ResultTag))
+      hubFor(ctx.store).emit({ kind: 'outputs', projectId: p.id, nodeIds: [nodeId] })
+      return { tags: ctx.store.listResultTags(p.id, nodeId) }
     },
   },
   {
@@ -608,7 +638,10 @@ const TOOLS: Tool[] = [
 function estimateSummary(e: ReturnType<Engine['estimate']>) {
   const calls = e.items.filter((i) => !i.cached)
   return {
-    calls: calls.map((i) => ({ node_id: i.nodeId, label: i.label, model: i.profileName, paid: i.generative || (i.cost?.amount ?? 0) > 0, count: i.count, ...(i.cost ? { cost: i.cost } : {}) })),
+    calls: calls.map((i) => ({
+      node_id: i.nodeId, label: i.label, model: i.profileName, paid: i.generative || (i.cost?.amount ?? 0) > 0, count: i.count, ...(i.cost ? { cost: i.cost } : {}),
+      ...(i.batch ? { entries: i.batch.items, reused_entries: i.batch.cached, ...(i.batch.over ? { error: `批量展开后超过单次上限 ${MAX_BATCH_RUNS} 次：减少条目或改用配对（params.batchJoin: "zip"）` } : {}) } : {}),
+    })),
     cached: e.items.filter((i) => i.cached).length,
     totals: e.totals,
     ...(e.unpriced ? { unpriced: e.unpriced, note: `${e.unpriced} 个调用没有设置单价（在模型档案里设置后才能算出总价）` } : {}),

@@ -2,7 +2,7 @@ import { randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  ASPECT_RATIOS, DRAMA_FILE_KINDS, GROUP_TYPE, MAX_SUBJECT_IMAGES, NODE_TYPE_MAP, SUBJECT_KINDS, checkConnection, detectDramaFile, dramaToGraph, isGroup, isSubjectName, subjectsOf, tidyLayout, timelineOf,
+  ASPECT_RATIOS, BATCH_JOINS, BATCH_SOURCES, DEFAULT_BATCH_LIMIT, MAX_BATCH_FILES, MAX_BATCH_LIMIT, type BatchFile, DRAMA_FILE_KINDS, GROUP_TYPE, MAX_SUBJECT_IMAGES, NODE_TYPE_MAP, SUBJECT_KINDS, checkConnection, detectDramaFile, dramaToGraph, isGroup, isSubjectName, subjectsOf, tidyLayout, timelineOf,
   type DramaFileKind, type DramaFiles,
   type GraphEdge, type GraphNode, type ModelProfile, type ProjectGraph,
 } from '@hzc/core'
@@ -103,14 +103,18 @@ const aspect = oneOf(ASPECT_RATIOS)
 
 type Rule = (v: unknown, ctx: { skills: string[] }) => unknown
 /** parameters an agent may set, per node type, with their checks (anything else is reported and ignored) */
+const BATCH_JOIN_RULE = { rule: oneOf(BATCH_JOINS), hint: 'when two batches meet at this node: cross (every combination, default) | zip (pair them in order)' }
+
 export const AGENT_PARAMS: Record<string, Record<string, { rule: Rule; hint: string }>> = {
   'image-gen': {
+    batchJoin: BATCH_JOIN_RULE,
     aspect_ratio: { rule: aspect, hint: ASPECT_RATIOS.join(' | ') },
     negative: { rule: text(2000), hint: 'what to avoid (used when nothing is wired into the negative port)' },
     count: { rule: (v) => intIn(v, 1, 4), hint: '1–4 results per run (each is a paid call)' },
     extra: { rule: extra, hint: 'provider-specific JSON object, merged last' },
   },
   'video-gen': {
+    batchJoin: BATCH_JOIN_RULE,
     aspect_ratio: { rule: aspect, hint: ASPECT_RATIOS.join(' | ') },
     negative: { rule: text(2000), hint: 'what to avoid (used when nothing is wired into the negative port)' },
     duration: { rule: (v) => intIn(v, 1, 60), hint: 'seconds (most models: 5 or 10; Seedance 2.0: 4–15; Seedance 2.5 / MiniMax H3: 4–30; list_models shows each model\'s range)' },
@@ -120,13 +124,20 @@ export const AGENT_PARAMS: Record<string, Record<string, { rule: Rule; hint: str
     extra: { rule: extra, hint: 'provider-specific JSON object, merged last' },
   },
   tts: {
+    batchJoin: BATCH_JOIN_RULE,
     voice: { rule: text(120), hint: 'provider voice id' },
     speed: { rule: (v) => { const n = Number(v); return n >= 0.5 && n <= 2 ? n : undefined }, hint: '0.5–2' },
     extra: { rule: extra, hint: 'provider-specific JSON object' },
   },
-  llm: { system: { rule: text(4000), hint: 'system prompt' } },
-  vlm: { instruction: { rule: text(4000), hint: 'what to look for in the images' } },
+  llm: { system: { rule: text(4000), hint: 'system prompt' }, batchJoin: BATCH_JOIN_RULE },
+  vlm: { instruction: { rule: text(4000), hint: 'what to look for in the images' }, batchJoin: BATCH_JOIN_RULE },
+  batch: {
+    source: { rule: oneOf(BATCH_SOURCES), hint: 'lines (one entry per line of text) | files (params.files: asset ids, all images, all videos or all audio) | csv (first column of the CSV in text)' },
+    limit: { rule: (v) => intIn(v, 1, MAX_BATCH_LIMIT), hint: `entries per run, 1–${MAX_BATCH_LIMIT} (default ${DEFAULT_BATCH_LIMIT})` },
+    header: { rule: (v) => (typeof v === 'boolean' ? v : undefined), hint: 'csv: true (default) when the first row is a header' },
+  },
   director: {
+    batchJoin: BATCH_JOIN_RULE,
     skill: { rule: (v, c) => (c.skills.includes(String(v)) ? String(v) : undefined), hint: 'a director skill name (list_models → skills)' },
     shots: { rule: (v) => intIn(v, 1, 12), hint: '1–12' },
     aspect_ratio: { rule: aspect, hint: ASPECT_RATIOS.join(' | ') },
@@ -134,11 +145,13 @@ export const AGENT_PARAMS: Record<string, Record<string, { rule: Rule; hint: str
     lang: { rule: lang, hint: 'zh | en' },
   },
   'image-reverse': {
+    batchJoin: BATCH_JOIN_RULE,
     style: { rule: oneOf(['general', 'midjourney', 'sdxl', 'flux', 'video'] as const), hint: 'general | midjourney | sdxl | flux | video' },
     lang: { rule: lang, hint: 'zh | en' },
     skill: { rule: (v, c) => (c.skills.includes(String(v)) ? String(v) : undefined), hint: 'an image-reverse skill name' },
   },
   'video-reverse': {
+    batchJoin: BATCH_JOIN_RULE,
     maxShots: { rule: (v) => intIn(v, 2, 16), hint: '2–16' },
     threshold: { rule: (v) => { const n = Number(v); return n >= 0.05 && n <= 0.9 ? n : undefined }, hint: 'scene-cut sensitivity 0.05–0.9' },
     lang: { rule: lang, hint: 'zh | en' },
@@ -157,7 +170,7 @@ export const AGENT_PARAMS: Record<string, Record<string, { rule: Rule; hint: str
   },
 }
 /** node types whose `text` is meaningful (prompt, script, lines, idea, notes, subject description) */
-export const TEXT_TYPES = new Set(['text', 'image-gen', 'video-gen', 'llm', 'tts', 'director', 'subject'])
+export const TEXT_TYPES = new Set(['text', 'image-gen', 'video-gen', 'llm', 'tts', 'director', 'subject', 'batch'])
 const MEDIA_INPUT = new Set(['image', 'video', 'audio'])
 
 export interface EditContext { store: Store; assets: AssetStore; skills: SkillStore }
@@ -200,7 +213,7 @@ function cleanParams(c: EditContext, type: string, raw: unknown, warnings: strin
   const rules = AGENT_PARAMS[type] ?? {}
   const ctx = { skills: skillNames(c) }
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (k === 'images' && type === 'subject') continue // handled by the caller (asset ids)
+    if ((k === 'images' && type === 'subject') || (k === 'files' && type === 'batch')) continue // handled by the caller (asset ids)
     if (v === null) { out[k] = null; continue } // null removes a parameter (update_node)
     const r = rules[k]
     if (!r) { warnings.push(`${prefix}「${type}」没有参数 ${k}，已忽略`); continue }
@@ -209,6 +222,18 @@ function cleanParams(c: EditContext, type: string, raw: unknown, warnings: strin
     out[k] = val
   }
   return out
+}
+
+/** a batch node's files from asset ids: all of one kind */
+function batchFileList(c: EditContext, raw: unknown): BatchFile[] | undefined {
+  if (raw === undefined) return undefined
+  if (!Array.isArray(raw)) throw new CanvasEditError('batch 的 params.files 必须是素材 id 列表')
+  if (raw.length > MAX_BATCH_FILES) throw new CanvasEditError(`一个批量节点最多 ${MAX_BATCH_FILES} 个文件`)
+  const files = raw.map((id) => { const m = mediaOf(c, id); return { ...m, name: c.assets.get(m.assetId)?.name } })
+  const kinds = new Set(files.map((f) => f.mime.split('/')[0]))
+  if ([...kinds].some((k) => !['image', 'video', 'audio'].includes(k!))) throw new CanvasEditError('批量文件需要是图片、视频或音频')
+  if (kinds.size > 1) throw new CanvasEditError('一个批量节点里的文件要是同一种：全是图片、全是视频或全是音频')
+  return files
 }
 
 function subjectImages(c: EditContext, raw: unknown): { assetId: string; mime: string }[] | undefined {
@@ -246,6 +271,10 @@ export function addToGraph(c: EditContext, graph: ProjectGraph, nodesIn: NodeSpe
       const imgs = subjectImages(c, (n.params as Record<string, unknown> | undefined)?.images)
       if (imgs) params.images = imgs
       if (typeof params.name === 'string') data.label = `@${params.name}`
+    }
+    if (type === 'batch') {
+      const files = batchFileList(c, (n.params as Record<string, unknown> | undefined)?.files)
+      if (files) params.files = files
     }
     fresh.push({ id, type, position: { x: 0, y: 0 }, data })
   })
@@ -299,6 +328,10 @@ export function updateInGraph(c: EditContext, graph: ProjectGraph, nodeId: strin
       const imgs = subjectImages(c, (patch.params as Record<string, unknown> | undefined)?.images)
       if (imgs) data.params!.images = imgs
       if (typeof data.params!.name === 'string') data.label = `@${data.params!.name}`
+    }
+    if (node.type === 'batch') {
+      const files = batchFileList(c, (patch.params as Record<string, unknown> | undefined)?.files)
+      if (files) data.params!.files = files
     }
   }
   if (patch.model !== undefined) data.profileId = resolveModel(c, node.type, patch.model).id

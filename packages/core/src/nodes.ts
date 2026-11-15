@@ -25,6 +25,13 @@ export const NODE_TYPES: NodeTypeDef[] = [
     type: 'subject', category: 'input', label: '主体', description: '人物 / 物品 / 场景：名字 + 参考图，提示词里 @ 引用',
     inputs: [], outputs: [{ id: 'out', type: 'image', label: '参考图' }],
   },
+  {
+    // rc.22: one entry per line / file / CSV row; nodes downstream run once per entry. Only the port of
+    // its kind of entry is shown (plus any port that is wired).
+    type: 'batch', category: 'input', label: '批量', description: '按行 / 多个文件 / CSV：下游每条运行一次',
+    inputs: [],
+    outputs: [{ id: 'out', type: 'text', label: '文本' }, { id: 'image', type: 'image', label: '图片' }, { id: 'video', type: 'video', label: '视频' }, { id: 'audio', type: 'audio', label: '音频' }],
+  },
 
   // ---- model agents (bound to profiles)
   {

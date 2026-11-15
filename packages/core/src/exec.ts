@@ -2,14 +2,18 @@ import type { GraphEdge, GraphNode, ProjectGraph } from './graph'
 import type { PortType } from './ports'
 import { storyboardToText, type Shot } from './storyboard'
 
+/** Which entry of a batch a value came from (rc.22): its place in the run and a short label. */
+export interface BatchTag { i: number; label: string }
+
 /** A value flowing along an edge. Media is passed by asset reference, never inline. */
-export type PortValue =
+export type PortValue = (
   | { type: 'text'; text: string }
   | { type: 'image'; assetId: string; mime: string }
   | { type: 'video'; assetId: string; mime: string }
   | { type: 'audio'; assetId: string; mime: string }
   | { type: 'storyboard'; title?: string; shots: Shot[] }
   | { type: 'file'; assetId: string; mime: string; name?: string }
+) & { batch?: BatchTag }
 
 /** Outputs of one node, keyed by output port id. */
 export type NodeOutputs = Record<string, PortValue[]>
@@ -26,6 +30,18 @@ export interface NodeRunState {
   finishedAt?: string
   /** how many generations of this node are kept (result versions) */
   versions?: number
+  /** a node that runs once per batch entry: how its entries went */
+  batch?: BatchRunInfo
+}
+
+/** Progress of a node that runs once per batch entry. */
+export interface BatchRunInfo {
+  total: number
+  /** finished (including cached) */
+  done: number
+  cached: number
+  /** entries that failed, or whose upstream entry failed */
+  failed: { label: string; error: string }[]
 }
 
 /** One kept generation of a node. */
@@ -140,6 +156,8 @@ export interface EstimateItem {
   /** provider calls this node makes per run (variations); the cost below already covers all of them */
   count?: number
   cost?: { amount: number; currency: string } | null
+  /** runs once per batch entry: how many entries, how many of them are reused, or that there are too many */
+  batch?: { items: number; cached: number; over?: boolean }
 }
 
 export interface Estimate {

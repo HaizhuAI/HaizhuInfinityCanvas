@@ -11,7 +11,7 @@ description: 用海柱无限画布（Haizhu Infinity Canvas）制作图片、视
 
 # 海柱无限画布
 
-画布上的每个节点是一步：文本、图片 / 视频 / 音频素材、主体（角色 / 物品 / 场景）、文本模型、视觉分析、图片生成、视频生成、配音、导演分镜、导出成片。节点之间按端口类型连线，上游的结果流向下游。用户在应用里看得到你的每一步改动，也可能同时在改。
+画布上的每个节点是一步：文本、图片 / 视频 / 音频素材、批量、主体（角色 / 物品 / 场景）、文本模型、视觉分析、图片生成、视频生成、配音、导演分镜、导出成片。节点之间按端口类型连线，上游的结果流向下游。用户在应用里看得到你的每一步改动，也可能同时在改。
 
 ## 工作方式
 
@@ -29,6 +29,8 @@ description: 用海柱无限画布（Haizhu Infinity Canvas）制作图片、视
 - **改编小说 / 短剧**：用户用 shuohao-skills 做好了 outline / cast / art / script / storyboard JSON 时，用 \`import_drama\`（传内容或本机绝对路径）一次导入：主体、每段一个分组、分镜图、段视频、导出时间线。
 - **复刻参考视频**：上传视频后 \`split_shots\`，本机拆成每个镜头的关键帧、片段和原音轨（不花钱）；关键帧可作首帧或参考图，再按镜头写新提示词。
 - **成片**：视频（和配音）连到导出节点；用 \`update_node\` 设置导出节点的 \`order\` / \`trims\` 排好时间线，再运行导出。
+- **批量**：一批提示词、一组图片或一个 CSV 要做同样的事时，加一个批量节点（\`params.source\`：\`lines\` 按行写在 text 里、\`files\` 用 \`params.files\` 传素材 id、\`csv\` 取第一列），连到下游；下游每条运行一次，预览 / 导出节点一次收齐。两个批量连到同一节点默认交叉（每种组合），节点上 \`params.batchJoin: "zip"\` 改为按顺序配对。\`estimate\` 会列出条数和可复用的条数——条数乘上去花费会很快变大，先告诉用户。
+- **复核**：\`get_results\` 的每个结果带 \`result_key\`、来自哪一条（\`entry\`）和已有标签；看过之后用 \`tag_results\` 标记好 / 待定 / 不要，用户在应用的「复核」里看到同样的标签。批量结果不能 \`pick_result\`。
 - **本机文件**：\`upload_asset\` 可以直接读用户电脑上的文件（桌面版 / 本机服务），结果里也会给出文件路径。
 
 ## 规则
@@ -41,4 +43,4 @@ description: 用海柱无限画布（Haizhu Infinity Canvas）制作图片、视
 `
 
 /** every MCP tool the skill mentions, for the test that keeps the two in step */
-export const AGENT_SKILL_TOOLS = ['list_projects', 'create_project', 'get_canvas', 'list_models', 'list_node_types', 'prompt_guide', 'add_nodes', 'update_node', 'group_nodes', 'estimate', 'run', 'wait_for_run', 'get_results', 'view_asset', 'pick_result', 'import_drama', 'split_shots', 'upload_asset', 'remove', 'list_versions', 'restore_version']
+export const AGENT_SKILL_TOOLS = ['list_projects', 'create_project', 'get_canvas', 'list_models', 'list_node_types', 'prompt_guide', 'add_nodes', 'update_node', 'group_nodes', 'estimate', 'run', 'wait_for_run', 'get_results', 'view_asset', 'pick_result', 'tag_results', 'import_drama', 'split_shots', 'upload_asset', 'remove', 'list_versions', 'restore_version']
