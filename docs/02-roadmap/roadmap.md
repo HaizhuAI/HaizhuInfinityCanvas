@@ -69,7 +69,7 @@
 - [x] v1.0.0-rc.19「短剧工坊」（按你的要求插入，方法学自 [shuohao-skills](https://github.com/eternityspring/shuohao-skills)，Apache-2.0）：主体「生成参考图组」（锚点先出、其余视图只参考锚点、出完自动放进主体）；导入 shuohao-skills 短剧工程（主体、每段一个分组、分镜图、Seedance / H3 段视频、导出时间线），界面与 MCP（`import_drama`）都能导入；内置导演 Skill「短剧分镜（shuohao）」（单段 15 秒）；Seedance、MiniMax H3 提示词规则按其整理的官方写法重写；生成节点的负面词参数（见[短剧工坊](../03-guide/short-drama.md)）
 - [x] v1.0.0-rc.20「拆镜头与图片工具」（按你的要求，下载并实际运行 [Toonflow](https://github.com/HBAI-Ltd/Toonflow-app) 对比后插入，见[调研](../00-research/06-toonflow.md)）：按模型的视频时长 / 分辨率 / 生成声音（Seedance 2.0 4–15 秒、2.5 与 MiniMax H3 最长 30 秒）；拆镜头（关键帧、片段、原音轨落到画布，MCP `split_shots`）；图片工具（换角度、重新打光、宫格切分）；OpenAI 兼容图片模型接受参考图；为 Claude Code 导出 SKILL.md
 - [x] v1.0.0-rc.21「画布体验」（按你的要求，静态阅读 [BeefTV](https://github.com/glanderness/BeefTV) 的结构与界面后插入，只借鉴思路，见[调研](../00-research/07-beeftv.md)）：画布版本记录（自动 / 删除前 / 手动保存、只读预览与「恢复后会怎样」、可撤销的恢复、下载 JSON，MCP `list_versions` / `restore_version`）；多选工具条（对齐、等距、整理所选、分组）；选择 / 抓手工具（V / H，空格平移）；网格线 / 点阵 / 无；视频悬停预览
-- [ ] v1.0.0-rc.22「批量与复核」：批量节点（按行 / 文件 / CSV，交叉或配对，单次上限与费用预估）、复核模式（网格查看全部版本、键盘翻看、打标签、选用）
+- [x] v1.0.0-rc.22「批量与复核」：批量节点（按行 / 多个文件 / CSV 第一列，每次最多 N 条），下游每条运行一次（每条单独缓存、单独计费、共用并行上限，部分失败只重试失败的条目，预览 / 导出一次收齐）；两个批量交叉或配对，单个节点每次最多 200 次；复核模式（网格查看全部版本、变体与条目，键盘移动、`1` `2` `3` 打标签、筛选、放大、选用，`R` 打开）；MCP 支持批量节点、按条预估与 `tag_results`（见[使用指南](../03-guide/canvas-basics.md#批量一批条目每条运行一次rc22-起)）
 - [ ] v1.0.0-rc.23「一致性」：宫格分镜模板、导演按目标模型写视频提示词、服务商扩写开关、主体音色
 - [ ] v1.0.0-rc.24「助手与应用」：助手方案带费用、修改已有节点、协助 / 自动模式；应用模式（流程变成表单）
 - [x] 发布流程（rc.20，按你的确认）：推送版本 tag 后自动发布 GitHub Release（候选版标为 Pre-release，附全部安装包、服务器版 tar.gz 与 SHA256SUMS），Docker 镜像（x64 / arm64）推送到 ghcr.io；Docker 镜像按许可证审计的做法公开发布

@@ -1,7 +1,7 @@
 services:
   haizhu-canvas:
     # `docker compose pull` fetches the published image; `docker compose up -d --build` builds it from this checkout
-    image: ghcr.io/haizhuai/haizhu-infinity-canvas:1.0.0-rc.21
+    image: ghcr.io/haizhuai/haizhu-infinity-canvas:1.0.0-rc.22
     build: .
     ports:
       - "8787:8787"

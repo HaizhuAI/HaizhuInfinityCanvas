@@ -4,6 +4,47 @@ Release notes in English. The Chinese notes are in [CHANGELOG.md](./CHANGELOG.md
 
 From 1.0.0-rc.9 on, every entry is a full translation of the Chinese one. Earlier versions are summarised under [Earlier versions](#earlier-versions-summary).
 
+## [1.0.0-rc.22] — 2026-11-15 (release candidate)
+
+"Batch and review": the two items planned for rc.22. When a list of prompts, a set of pictures or a spreadsheet needs the same treatment, you no longer copy nodes one by one; and once there are many results, you can look through them in one grid, tag them and choose the ones to use. Batches change the "a node runs once" way of running, so caching, cost estimates and the parallel limits now work entry by entry. Canvases without batches stay exactly as they were: their cache keys are unchanged, so existing results are still reused after the upgrade.
+
+### Added
+- **Batch node**: Library → Inputs → "批量" (Batch), or search "批量" with `/`.
+  - Three sources: **lines** (one entry per line; blank lines are ignored), **files** (images, videos or audio, one kind per node, up to 100; upload them, drop files, or drag results from other nodes in), and **the first CSV column** (paste it, or import / drop a `.csv` file; commas, line breaks and `""` inside quotes are read correctly; "first row is a header" can be set).
+  - **At most per run** (20 by default, 1–100): a run uses only the first N entries, so one click can't spend too much. With more entries the node says "each run uses the first N".
+  - Only the output port for its kind of entries is shown: text for lines and CSV; image, video or audio for files. A port that is already wired stays.
+- **Running per entry**: every node downstream of a batch runs once per entry.
+  - The results are kept together in entry order, each marked with the entry it came from (a caption under pictures and videos; text results grouped by entry).
+  - Further nodes keep following the entries: in "one prompt per line → image → image-to-video", every line is its own chain, and line 3's picture becomes only line 3's first frame.
+  - **Preview** and **Export** nodes take every entry at once, so a batch of clips can be cut into one film.
+  - The node shows "runs once per entry · N runs"; clicking it opens the properties panel.
+  - **Cached per entry**: only changed or new entries call the model again. Reordering lines or deleting some does not regenerate the others.
+  - **Priced per entry**: the run confirmation counts calls and cost entry by entry (for example "batch of 12 (3 reused) = 9 runs") and says how many entries are reused.
+  - **Shared parallel limits**: every entry is a separate call and counts toward the overall and per-model parallel limits along with all other nodes.
+  - **Partial failures**: the entries that failed are listed on the node with their reasons. The other results are kept and flow on; downstream nodes skip the failed entries. The next run retries only those. A node fails only when every entry fails.
+  - Each entry's generation job is recorded separately and resumes on its own after a restart; a job that already finished (and was paid for) is never submitted again.
+- **Cross and pair**: when two batches meet at one node they are **crossed** by default (each combination runs once: 3 × 4 = 12 runs). In the properties panel's "批量" section they can be **paired** instead (first with first, second with second; the shorter batch decides). One batch reaching a node along two paths lines up entry by entry instead of crossing with itself. Switching between cross and pair does not regenerate combinations that already exist.
+- **Per-run limit**: one node runs at most 200 times in a run (after crossing). Above that, the pre-run check, the node and the confirmation dialog all say so and suggest what to do: fewer entries, a lower "at most per run", or pairing.
+- **Review mode**: "复核" (Review) under a node's results, "复核结果…" in the right-click menu, "复核全部结果" in the properties panel, or `R` with a node selected.
+  - The grid holds every result the node has made: all versions, every variation, every batch entry (a file appears once). Each cell says which entry it came from, which version, and whether it is the result in use.
+  - Keys: arrows move; `1` good, `2` maybe, `3` reject (the same key again clears it); `0` clears; space enlarges (left and right flip through); `Enter` uses the result; `Esc` goes back to the grid / closes. The tags under each cell work with the mouse too.
+  - Filter by tag: all, good, maybe, reject, untagged, each with its count.
+  - A tag belongs to the result itself (its file or its text), so it stays through version switches and picks. Duplicating a canvas copies its tags; deleting it deletes them.
+  - Use: the result becomes the node's current one, which downstream nodes get on their next run. With several variations only it is kept (the rest stay in the versions); batch results switch as a whole version.
+- **Agents (MCP)**:
+  - `add_nodes` / `update_node` create batch nodes: `params.source` (`lines` / `files` / `csv`), `params.files` (asset ids, all of one kind), `params.limit` and `params.header`. `params.batchJoin: "zip"` on a node pairs instead of crossing.
+  - `estimate` lists each node's entries and how many are reused; `wait_for_run` reports each node's finished, reused and failed entries.
+  - Every result in `get_results` has `entry` (where it came from), a `result_key` and its tag if any. The new tool `tag_results` marks results good / maybe / reject (23 tools now). The exported SKILL.md covers batches and review, and reminds the agent to tell you the number of entries and the cost first.
+- Tests: end-to-end `e2e/batch-flow.cjs` (a batch of lines → image → preview, the confirmation priced per entry, a new line runs alone, tagging / filtering / enlarging with the keyboard in review and reopening with `R`, a file batch, two batches crossed and paired); server `batch.test.ts` (lines, chains, partial failures and retries, all failing and an empty batch, cross / pair / limit, estimates per entry, file batches, the pick restriction, the tag API) and an MCP batch test; core `batch.test.ts` (line and CSV parsing, the run plan, tags).
+
+### Changed
+- Batch results cannot be cut down to one with "选用" (Use one): each entry has its own result, and keeping one would drop the rest. The node no longer offers it, and the API and MCP explain why; use review tags to choose results instead.
+- The end-of-run notice says when a batched node finished with some entries failed ("N entries did not succeed, the rest are done") and can take you to the node.
+- "This run calls the model N times" in the run confirmation is now the real number of calls (entries × variations per entry); it used to count nodes.
+- The server tests' timeout is 20 seconds: on Windows, scrypt and new workspaces are slower and the old 5 seconds occasionally ran out.
+- The shortcut sheet lists `R` (review), `1` `2` `3` (tags in review) and batches.
+- Roadmap: rc.22 done; next are rc.23 "consistency" and rc.24 "assistant and apps".
+
 ## [1.0.0-rc.21] — 2026-11-15 (release candidate, published as a pre-release: installers, server package and Docker image `1.0.0-rc.21` / `:rc`)
 
 "Canvas experience": as you asked, I read the source of [BeefTV](https://github.com/glanderness/BeefTV), another AI infinite canvas, and analysed its structure, framework and canvas interactions (see the [research report](./docs/00-research/07-beeftv.md)). BeefTV now uses a source-available licence that requires permission for resale and hosted services, so this version **borrows ideas only: no code, styles or assets were copied**. Its code was not run either (this session's safety settings do not allow running downloaded projects); the interface notes come from its component code and documentation. The gaps were all in the canvas itself:
