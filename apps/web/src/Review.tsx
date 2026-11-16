@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronLeft, ChevronRight, Clapperboard, Expand, FileArchive, Music, Tags, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Clapperboard, Download, Expand, FileArchive, Music, Tags, X } from 'lucide-react'
 import {
   NODE_TYPE_MAP, RESULT_TAGS, RESULT_TAG_KEY, RESULT_TAG_LABEL, resultKey,
   type NodeOutputs, type NodeVersion, type PortValue, type ResultTag,
@@ -215,6 +215,8 @@ function ReviewPanel({ nodeId }: { nodeId: string }) {
           </span>
           <span className="sbt-spacer" />
           {cell && <span className="muted" data-testid="review-position">{at + 1} / {shown.length}</span>}
+          <button type="button" className="btn sm" disabled={!counts.good} onClick={() => void useStore.getState().downloadResults([nodeId], ['good'])}
+            title="把标为「好」的结果打包下载（只含现在还在这个节点结果里的）" data-testid="review-download-good"><Download />下载标为好的</button>
           <button type="button" className="btn sm primary" disabled={!cell || running || (currentKeys.has(cell.key) && (cell.of === 1 || !!cell.v.batch))} onClick={() => void choose(cell)}
             title={running ? '运行中不能选用' : '让这个结果成为节点当前的结果，下游下次运行时使用它'} data-testid="review-use"><Check />选用</button>
         </div>

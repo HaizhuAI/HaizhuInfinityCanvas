@@ -129,6 +129,8 @@ const OUT = process.env.HZC_E2E_OUT || process.cwd()
   await page.setInputFiles('[data-testid="import-file"]', saved)
   await page.waitForSelector('input[aria-label="画布名称"][value$="（导入）"]')
   assert.equal(await page.locator('.react-flow__node').count(), 4)
+  // wires are drawn once both ends are measured: wait for them rather than counting at once
+  await page.waitForFunction(() => document.querySelectorAll('.react-flow__edge').length === 3, null, { timeout: 15000 }).catch(() => {})
   assert.equal(await page.locator('.react-flow__edge').count(), 3)
   console.log('10 canvas export -> import round trip: same 4 nodes and 3 edges in a new canvas')
 

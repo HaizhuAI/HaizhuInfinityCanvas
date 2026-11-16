@@ -29,7 +29,10 @@ export type CanvasTool = 'hand' | 'select'
 export type GridStyle = 'lines' | 'dots' | 'none'
 export const canvasToolPref = (): CanvasTool => (read('hzc.tool') === 'select' ? 'select' : 'hand')
 export const gridStylePref = (): GridStyle => { const v = read('hzc.grid'); return v === 'dots' || v === 'none' ? v : 'lines' }
-export const setCanvasPref = (k: 'tool' | 'grid', v: string) => write(`hzc.${k}`, v)
+/** 滚轮操作 (rc.23): the mouse wheel zooms (default), or pans like a trackpad (Ctrl / ⌘ + wheel still zooms) */
+export type WheelMode = 'zoom' | 'pan'
+export const wheelModePref = (): WheelMode => (read('hzc.wheel') === 'pan' ? 'pan' : 'zoom')
+export const setCanvasPref = (k: 'tool' | 'grid' | 'wheel', v: string) => write(`hzc.${k}`, v)
 
 export function inspectorPref() { return read(INSPECTOR_KEY) !== 'off' }
 export function setInspectorPref(on: boolean) { write(INSPECTOR_KEY, on ? 'on' : 'off') }

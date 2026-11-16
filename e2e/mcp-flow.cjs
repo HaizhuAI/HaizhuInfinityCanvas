@@ -81,7 +81,8 @@ async function tool(name, args = {}) {
     edges: [{ from: 'idea', to: 'pic', to_port: 'prompt' }],
   })
   await page.waitForSelector('[data-testid="node-image-gen"]', { timeout: 10000 })
-  await page.waitForSelector('[data-testid="toast"]:has-text("Agent 修改了画布")')
+  // rc.23: the top bar says what the agent changed (with 定位 / 撤销) instead of a bare notice
+  await page.waitForSelector('[data-testid="agent-change"]:has-text("添加了 2 个节点")')
   assert.equal(await page.locator('.react-flow__edge').count(), 1)
   console.log('2 nodes added over MCP appear on the open page')
 

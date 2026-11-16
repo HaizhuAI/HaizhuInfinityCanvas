@@ -1,8 +1,8 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Background, BackgroundVariant, MiniMap, ReactFlow, SelectionMode, ReactFlowProvider, useReactFlow, useStore as useFlowStore, type Edge, type NodeMouseHandler, type OnConnectEnd, type OnNodeDrag } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { ArrowRight, Check, ChevronDown, Download, FileUp, CircleStop, CloudCheck, History, Info, LoaderCircle, MessagesSquare, Package, PanelRightOpen, Play, Plus, TriangleExclamationPoint, Keyboard, LayoutGrid, Moon, Sun, X } from 'lucide-react'
-import { NODE_TYPE_MAP, groupMembers, isGroup } from '@hzc/core'
+import { ArrowRight, Bot, Check, ChevronDown, Crosshair, Undo2, Download, FileUp, CircleStop, CloudCheck, History, Info, LoaderCircle, MessagesSquare, Package, PanelRightOpen, Play, Plus, TriangleExclamationPoint, Keyboard, LayoutGrid, Moon, Sun, X } from 'lucide-react'
+import { MAX_DOCUMENT_BYTES, NODE_TYPE_MAP, decodeText, findFreeSpot, documentKind, documentTitle, groupMembers, isGroup, normalizeDocumentText } from '@hzc/core'
 import { HzcNode, RUNNABLE } from './CanvasNode'
 import { Composer } from './Composer'
 import { StoryboardTable } from './StoryboardTable'
@@ -28,6 +28,7 @@ import { Settings } from './Settings'
 import { TEMPLATES } from './templates'
 import { inspectorPref, setInspectorPref, resolvedTheme, setThemePref } from './theme'
 import { useAddNode } from './useAddNode'
+import { formatMoney } from './money'
 import { frameSize, useStore, type CanvasNode, type State } from './store'
 import { useShallow } from 'zustand/react/shallow'
 import { api, bundleUrl } from './api'
@@ -42,7 +43,7 @@ const nodeTypes = {
   group: GroupNode,
 }
 
-const fmt = (n: number, cur: string) => `${cur === 'CNY' ? '¥' : cur === 'USD' ? '$' : cur + ' '}${n.toFixed(n < 1 ? 3 : 2).replace(/0+$/, '').replace(/\.$/, '')}`
+const fmt = formatMoney
 
 /** Shown before any run that generates media or has a priced provider call. */
 function ConfirmRun() {
@@ -208,27 +209,72 @@ async function importCanvas(file: File) {
 }
 
 const MOD_LABEL = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
+/** dropped files are laid out in cells this big: a wide node (336 px) with a picture fits without touching the next */
+const DROP_CELL = { w: 380, h: 440 }
 
-/** Upload media files (dropped on the canvas or pasted) and add one input node per file. */
+/**
+ * Files dropped on the canvas (or pasted): media become input nodes (one per file); documents
+ * (rc.23) become nodes too — .txt / .md / .docx a text node titled after the file, .csv a batch node.
+ */
 async function addMediaFiles(files: File[], at?: { x: number; y: number }) {
   const s = useStore.getState()
   const media = files.filter((f) => /^(image|video|audio)\//.test(f.type)).slice(0, 12)
-  if (!media.length) { s.showToast('只能放入图片、视频或音频文件', { tone: 'error' }); return }
+  const docs = files.filter((f) => documentKind(f)).slice(0, 12)
+  if (!media.length && !docs.length) {
+    s.showToast(files.some((f) => /\.doc$/i.test(f.name)) ? '旧的 .doc 文件请先在 Word 里另存为 .docx' : '可以放入图片、视频、音频，或 .txt / .md / .docx / .csv 文档', { tone: 'error' })
+    return
+  }
   const el = document.querySelector('.react-flow__viewport') as HTMLElement | null
   // without a drop point, place near the top-left of the visible canvas
   const m = el ? new DOMMatrixReadOnly(getComputedStyle(el).transform) : new DOMMatrixReadOnly()
-  const base = at ?? { x: (80 - m.e) / (m.a || 1), y: (80 - m.f) / (m.a || 1) }
-  s.showToast(`正在上传 ${media.length} 个文件…`)
+  const want = at ?? { x: (80 - m.e) / (m.a || 1), y: (80 - m.f) / (m.a || 1) }
+  const total = media.length + docs.length
+  const base = findFreeSpot(s.nodes, want, { w: Math.min(4, total) * DROP_CELL.w, h: Math.ceil(total / 4) * DROP_CELL.h })
   let i = 0
+  let made = 0
+  for (const f of docs) {
+    const kind = documentKind(f)!
+    if (f.size > MAX_DOCUMENT_BYTES) { s.showToast(`「${f.name}」太大（最多 10 MB）`, { tone: 'error' }); continue }
+    try {
+      const raw = kind === 'docx' ? await api.docxText(f) : decodeText(new Uint8Array(await f.arrayBuffer()))
+      const text = kind === 'csv' ? raw.replace(/^\uFEFF/, '') : normalizeDocumentText(raw)
+      if (!text.trim()) { s.showToast(`「${f.name}」里没有文字`, { tone: 'error' }); continue }
+      const pos = { x: base.x + (i % 4) * DROP_CELL.w, y: base.y + Math.floor(i / 4) * DROP_CELL.h }
+      const label = documentTitle(f.name, text)
+      // a CSV is a list: each row's first column is one entry of a batch
+      if (kind === 'csv') s.addNode('batch', pos, undefined, { text, label, params: { source: 'csv' } })
+      else s.addNode('text', pos, undefined, { text, label })
+      i++; made++
+    } catch (e) { s.showToast(`读取「${f.name}」失败：${(e as Error).message}`, { tone: 'error' }) }
+  }
+  if (made && !media.length) { s.showToast(docs.length === 1 && documentKind(docs[0]!) === 'csv' ? '已把 CSV 放进一个批量节点：每行的第一列是一条' : `已添加 ${made} 个文档节点`); return }
+  if (media.length) s.showToast(`正在上传 ${media.length} 个文件…`)
   for (const f of media) {
     try {
       const a = await api.uploadAsset(f)
       const kind = f.type.split('/')[0]!
-      s.addNode(kind, { x: base.x + (i % 4) * 320, y: base.y + Math.floor(i / 4) * 300 }, undefined, { assetId: a.id, mime: a.mime, label: f.name || '粘贴的' + ({ image: '图片', video: '视频', audio: '音频' }[kind] ?? '文件') })
+      s.addNode(kind, { x: base.x + (i % 4) * DROP_CELL.w, y: base.y + Math.floor(i / 4) * DROP_CELL.h }, undefined, { assetId: a.id, mime: a.mime, label: f.name || '粘贴的' + ({ image: '图片', video: '视频', audio: '音频' }[kind] ?? '文件') })
       i++
     } catch (e) { s.showToast(`上传失败：${(e as Error).message}`, { tone: 'error' }) }
   }
-  if (i) { void s.loadAssets(); s.showToast(`已添加 ${i} 个素材节点`) }
+  if (i > made) { void s.loadAssets(); s.showToast(made ? `已添加 ${i - made} 个素材节点和 ${made} 个文档节点` : `已添加 ${i} 个素材节点`) }
+}
+
+/** the latest change an agent (Claude Code …) made to this canvas: what changed, 定位, 撤销 (rc.23) */
+function AgentChangeBar() {
+  const c = useStore((s) => s.agentChange)
+  const present = useStore((s) => (c ? c.nodeIds.filter((id) => s.nodes.some((n) => n.id === id)) : []).join(','))
+  if (!c) return null
+  const ids = present ? present.split(',') : []
+  return (
+    <div className="agent-bar" role="status" data-testid="agent-change">
+      <Bot aria-hidden="true" />
+      <span className="txt" title={`${c.client}：${c.summary}`}><b>{c.client}</b>：{c.summary}</span>
+      {ids.length > 0 && <button className="btn xs ghost" onClick={() => { const st = useStore.getState(); useStore.setState({ nodes: st.nodes.map((n) => ({ ...n, selected: ids.includes(n.id) })) }); st.showNodes(ids) }} data-testid="agent-change-locate"><Crosshair />定位</button>}
+      <button className="btn xs ghost" onClick={() => void useStore.getState().undoAgentChange()} title="只还原这次改动：之后你改过的节点保持不动" data-testid="agent-change-undo"><Undo2 />撤销</button>
+      <button className="btn xs ghost icon" onClick={() => useStore.getState().dismissAgentChange()} aria-label="知道了"><X /></button>
+    </div>
+  )
 }
 
 /** quick light / dark switch (Settings › 外观 still offers "follow the system") */
@@ -336,6 +382,7 @@ function Canvas() {
   const minimap = useStore((st) => st.minimap)
   const tool = useStore((st) => st.canvasTool)
   const grid = useStore((st) => st.gridStyle)
+  const wheel = useStore((st) => st.wheelMode)
   const running = useStore(runningKey)
   const s = useStore.getState() // actions only (they never change)
   // zoomed far out the text is unreadable: skip painting it (layout unchanged, so nothing moves)
@@ -449,6 +496,7 @@ function Canvas() {
         snapToGrid={snap} snapGrid={SNAP_GRID} panOnDrag={tool === 'select' ? PAN_BUTTONS_SELECT : PAN_BUTTONS}
         selectionOnDrag={tool === 'select'} selectionMode={tool === 'select' ? SelectionMode.Partial : SelectionMode.Full}
         deleteKeyCode={DELETE_KEYS} minZoom={0.1} maxZoom={2}
+        zoomOnScroll={wheel === 'zoom'} panOnScroll={wheel === 'pan'}
         colorMode="system" proOptions={PRO_OPTIONS}
       >
         {/* grid — after Uiverse.io "curvy-earwig" by adamgiebl (MIT): fine lines, a stronger line every 5 cells */}
@@ -649,6 +697,7 @@ export function App() {
           </div>
           <ProjectMenu />
           <div className="tb-right">
+            <AgentChangeBar />
             <SaveIndicator />
             {runId && <RunProgress />}
             {runId

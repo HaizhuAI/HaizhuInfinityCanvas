@@ -117,6 +117,23 @@ export function bundleUrl(projectId: string) {
   return `/api/projects/${encodeURIComponent(projectId)}/bundle${t ? `?t=${encodeURIComponent(t)}` : ''}`
 }
 
+/** 诊断包 (rc.23): versions, checks, profiles without keys and recent jobs, for a problem report */
+export function diagnosticsUrl() {
+  const t = getToken()
+  return `/api/diagnostics.zip${t ? `?t=${encodeURIComponent(t)}` : ''}`
+}
+
+/** 下载所选结果 (rc.23): a ZIP of these nodes' current results; `tags` keeps only results tagged so */
+export function resultsZipUrl(projectId: string, nodeIds: string[], tags?: string[], check = false) {
+  const q = new URLSearchParams()
+  if (nodeIds.length) q.set('nodes', nodeIds.join(','))
+  if (tags?.length) q.set('tags', tags.join(','))
+  if (check) q.set('check', '1')
+  const t = getToken()
+  if (t) q.set('t', t)
+  return `/api/projects/${encodeURIComponent(projectId)}/results.zip?${q}`
+}
+
 /** 设置 → Agent 接入 */
 export interface AgentAccessState {
   mode: 'local' | 'account'
@@ -159,6 +176,18 @@ async function agentSkill(): Promise<string> {
   return res.text()
 }
 
+/** the text of a dropped Word file (rc.23); .txt / .md / .csv are read in the page */
+async function docxText(file: File): Promise<string> {
+  const res = await fetch('/api/documents/docx-text', {
+    method: 'POST',
+    headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ...authHeaders() },
+    body: file,
+  })
+  const body = await res.json().catch(() => ({})) as { text?: string; error?: string }
+  if (!res.ok || typeof body.text !== 'string') throw new Error(body.error ?? res.statusText)
+  return body.text
+}
+
 async function uploadAsset(file: File): Promise<{ id: string; mime: string; size: number }> {
   const res = await fetch('/api/assets', {
     method: 'POST',
@@ -179,8 +208,11 @@ async function streamRun(runId: string, onEvent: (e: RunEvent) => void, signal?:
 }
 
 /** what changes in this workspace (an agent editing or running a canvas); ends when the connection drops */
+/** what an agent just changed on a canvas (rc.23) */
+export interface AgentChange { id: string; client: string; summary: string; nodeIds: string[] }
+
 export type ChangeEvent =
-  | { kind: 'project'; projectId: string; rev: string; source?: string }
+  | { kind: 'project'; projectId: string; rev: string; source?: string; change?: AgentChange }
   | { kind: 'run'; projectId: string; runId: string; source?: string }
   | { kind: 'outputs'; projectId: string; nodeIds: string[] }
   | { kind: 'projects' }
@@ -231,6 +263,7 @@ export const api = {
   snapshotNow: (id: string, label?: string) => req<SnapshotMeta>('POST', `/api/projects/${encodeURIComponent(id)}/history`, { label }),
   restoreHistory: (id: string, sid: string) => req<{ rev: string; backupId: string; restored: { id: string; createdAt: string } }>('POST', `/api/projects/${encodeURIComponent(id)}/history/${encodeURIComponent(sid)}/restore`),
   uploadAsset,
+  docxText,
   agentSkill,
   assetFrame: (id: string, at: number | 'last') => req<{ id: string; mime: string; size: number }>('POST', `/api/assets/${encodeURIComponent(id)}/frame`, { at }),
   saveStoryboard: (projectId: string, nodeId: string, sb: { title?: string; shots: unknown[] }) =>
@@ -267,6 +300,9 @@ export const api = {
   resultTags: (projectId: string, nodeId: string) => req<{ tags: Record<string, ResultTag> }>('GET', `/api/projects/${projectId}/nodes/${encodeURIComponent(nodeId)}/tags`),
   setResultTag: (projectId: string, nodeId: string, key: string, tag: ResultTag | null) =>
     req<{ tags: Record<string, ResultTag> }>('PUT', `/api/projects/${projectId}/nodes/${encodeURIComponent(nodeId)}/tags`, { key, tag }),
+  agentChanges: (projectId: string) => req<{ changes: (AgentChange & { createdAt: string; tool: string; undone: boolean })[] }>('GET', `/api/projects/${projectId}/agent-changes`),
+  undoAgentChange: (projectId: string, changeId: string) =>
+    req<{ rev: string; restored: number; kept: number; client: string }>('POST', `/api/projects/${projectId}/agent-changes/${encodeURIComponent(changeId)}/undo`),
   listVersions: (projectId: string, nodeId: string) => req<NodeVersion[]>('GET', `/api/projects/${projectId}/nodes/${encodeURIComponent(nodeId)}/versions`),
   useVersion: (projectId: string, nodeId: string, seq: number) => req<{ outputs: NodeOutputs; finishedAt: string; versions: number }>('POST', `/api/projects/${projectId}/nodes/${encodeURIComponent(nodeId)}/versions/${seq}/use`),
 }

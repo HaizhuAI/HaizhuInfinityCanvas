@@ -79,6 +79,7 @@ const api = async (m, u, b) => (await fetch(BASE + u, { method: m, headers: { 'c
   assert.equal(await page.locator('[data-testid="node-image-gen"] [data-testid="gen-prompt"]').first().inputValue(), '雨夜霓虹街道，积水倒映，电影感')
   assert.equal(await page.locator('[data-testid="node-tts"] [data-testid="tts-text"]').inputValue(), '我得回家了。')
   assert.equal(await page.locator('[data-testid="node-export"]').count(), 1, 'an Export node closes the rows')
+  await page.waitForFunction(() => document.querySelectorAll('.react-flow__edge').length === 9, null, { timeout: 15000 }).catch(() => {})
   assert.equal(await page.locator('.react-flow__edge').count(), 1 + 3 + 3 + 1 + 1, 'image->video per shot, every video + the voice + subtitles -> export')
   assert.equal(await page.locator('[data-testid="node-video-gen"] [data-testid="gen-prompt"]').count(), 3, 'video prompt stays editable (first-frame edge is not a prompt edge)')
   console.log('2 expanded: 3 image + 3 video (first frame) + 1 voice + subtitles + Export, all wired; prompts editable')

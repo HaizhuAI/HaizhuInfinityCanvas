@@ -3,12 +3,12 @@ import {
   applyEdgeChanges, applyNodeChanges, addEdge,
   type Connection, type Edge, type EdgeChange, type Node, type NodeChange,
 } from '@xyflow/react'
-import { GROUP_TYPE, NODE_TYPE_MAP, MAX_SUBJECT_IMAGES, arrangeNodes, findFreeSpot, type ArrangeKind, gridCells, subjectOf, subjectRefViews, type RefLook, addCompareVariants, checkConnection, dissolveCompare, groupMembers, isGroup, mergeGraphs, pickCompareWinner, same, type Shot, type Estimate, type GraphEdge, type GraphNode, type ModelKind, type ModelProfilePublic, type NodeRunState, type NodeVersion, type ProjectGraph } from '@hzc/core'
-import { ApiError, CLIENT_ID, api, assetUrl, auth, markBooted, type ChangeEvent, type Me, type AssetMeta, type Plan, type ProjectSummary, type SavedPrompt, type SkillMeta } from './api'
+import { GROUP_TYPE, NODE_TYPE_MAP, MAX_SUBJECT_IMAGES, arrangeNodes, findFreeSpot, type ArrangeKind, gridCells, subjectOf, subjectRefViews, type RefLook, addCompareVariants, checkConnection, dissolveCompare, groupMembers, isGroup, mergeGraphs, pickCompareWinner, same, type Shot, type Estimate, type GraphEdge, type GraphNode, type ModelKind, type ModelProfilePublic, type NodeRunState, type NodeVersion, type ProjectGraph, type ResultTag } from '@hzc/core'
+import { ApiError, CLIENT_ID, api, assetUrl, resultsZipUrl, type AgentChange, auth, markBooted, type ChangeEvent, type Me, type AssetMeta, type Plan, type ProjectSummary, type SavedPrompt, type SkillMeta } from './api'
 import { preflight } from './preflight'
 import { tidyLayout } from './layout'
 import { instantiate, saveMyTemplate, type MyTemplate } from './myTemplates'
-import { canvasToolPref, gridStylePref, setCanvasPref, setViewPref, viewPref, type CanvasTool, type GridStyle } from './theme'
+import { canvasToolPref, gridStylePref, setCanvasPref, setViewPref, viewPref, wheelModePref, type CanvasTool, type GridStyle, type WheelMode } from './theme'
 import { clearDraft, readDraft, sameGraph, writeDraft } from './draft'
 
 export type CanvasNodeData = { label?: string; profileId?: string; text?: string; params?: Record<string, unknown>; assetId?: string; mime?: string; /** multi-model comparison group */ compare?: string; /** group frames: their size */ size?: { w: number; h: number } }
@@ -215,6 +215,10 @@ export interface State {
   gridStyle: GridStyle
   setCanvasTool: (t: CanvasTool) => void
   setGridStyle: (g: GridStyle) => void
+  wheelMode: WheelMode
+  /** 互换首尾帧 (rc.23): a video node's first-frame and last-frame wires change places */
+  swapFrames: (nodeId: string) => void
+  setWheelMode: (w: WheelMode) => void
   /** arrow keys: move the selected nodes by (dx, dy); returns how many moved */
   nudge: (dx: number, dy: number) => number
 
@@ -300,6 +304,12 @@ export interface State {
   /** 版本记录 (rc.21): the panel, and going back to a kept version (what was there is kept first) */
   historyOpen: boolean
   setHistoryOpen: (o: boolean) => void
+  /** the latest change an agent made to this canvas (rc.23): shown in the top bar with 定位 / 撤销 */
+  agentChange: AgentChange | null
+  undoAgentChange: () => Promise<void>
+  dismissAgentChange: () => void
+  /** 下载所选结果 (rc.23): these nodes' current results (group frames: their members) as one ZIP, in reading order */
+  downloadResults: (nodeIds: string[], tags?: ResultTag[]) => Promise<void>
   /** 复核 (rc.22): every result of this node in a grid, tagged 好 / 待定 / 不要 */
   reviewNode: string | null
   openReview: (nodeId: string | null) => void
@@ -316,7 +326,7 @@ export const useStore = create<State>((set, get) => ({
   saveState: 'idle', saveFailures: 0, saveBlocked: false, toast: null, settingsOpen: false, runStates: {}, runId: null, pendingRun: null, runQueue: [], storyboardEdit: null, timelineEdit: null, composerOpen: viewPref('composer', false),
   skills: [], palette: { open: false }, assets: [], leftPanel: 'library', lightbox: null, savedPrompts: [],
   versionLists: {}, runNodeIds: [], rightTab: 'inspector', assistantTurns: [], assistantBusy: false,
-  settingsIntent: null, account: null, accounts: false, ffmpegOk: null, maxParallel: 4, pendingCheck: null, focusRequest: null, compareSetup: null, compareView: null, shortcutsOpen: false, projectsOpen: false, historyOpen: false, reviewNode: null, minimap: viewPref('minimap', true), snap: viewPref('snap', false), canvasTool: canvasToolPref(), gridStyle: gridStylePref(), canUndo: false, canRedo: false,
+  settingsIntent: null, account: null, accounts: false, ffmpegOk: null, maxParallel: 4, pendingCheck: null, focusRequest: null, compareSetup: null, compareView: null, shortcutsOpen: false, projectsOpen: false, historyOpen: false, reviewNode: null, agentChange: null, minimap: viewPref('minimap', true), snap: viewPref('snap', false), canvasTool: canvasToolPref(), gridStyle: gridStylePref(), wheelMode: wheelModePref(), canUndo: false, canRedo: false,
 
   showToast: (text, opts) => {
     const t: Toast = { id: Date.now() + Math.random(), text, tone: opts?.tone, action: opts?.action }
@@ -351,8 +361,48 @@ export const useStore = create<State>((set, get) => ({
   setProjectsOpen: (o) => set({ projectsOpen: o }),
   setHistoryOpen: (o) => set({ historyOpen: o }),
   openReview: (nodeId) => set({ reviewNode: nodeId }),
+
+  dismissAgentChange: () => set({ agentChange: null }),
+  async undoAgentChange() {
+    const { projectId, agentChange: c } = get()
+    if (!projectId || !c) return
+    if (get().runId) { get().showToast('画布正在运行，等运行结束后再撤销', { tone: 'error' }); return }
+    // your edits on screen are saved first: undo works on the canvas as it is now
+    if (get().saveState === 'dirty') await get().save()
+    try {
+      const r = await api.undoAgentChange(projectId, c.id)
+      set({ agentChange: null })
+      await get().pullCanvas()
+      get().showToast(r.restored
+        ? `已撤销 ${r.client} 的改动：还原了 ${r.restored} 处${r.kept ? `；你之后改过的 ${r.kept} 个节点保留不动` : ''}（版本记录里有撤销前的画布）`
+        : `${r.client} 改过的节点你都已经改过了，没有需要还原的`)
+    } catch (e) { get().showToast(`撤销失败：${(e as Error).message.replace(/^\d{3} /, '')}`, { tone: 'error' }) }
+  },
+
+  async downloadResults(nodeIds, tags) {
+    const { projectId, projectName } = get()
+    if (!projectId || !nodeIds.length) return
+    // the server reads the saved canvas (group members, labels)
+    if (get().saveState === 'dirty') await get().save()
+    try {
+      const r = await fetch(resultsZipUrl(projectId, nodeIds, tags, true))
+      const body = await r.json().catch(() => ({})) as { files?: number; size?: number; error?: string }
+      if (!r.ok || !body.files) { get().showToast(body.error ?? `下载失败（${r.status}）`, { tone: 'error' }); return }
+      const a = document.createElement('a')
+      a.href = resultsZipUrl(projectId, nodeIds, tags)
+      a.download = `${(projectName || '画布').replace(/[\\/:*?"<>|]/g, '_')}-${tags?.length ? '标为好的' : '结果'}.zip`
+      document.body.appendChild(a); a.click(); a.remove()
+      const mb = (body.size ?? 0) / 1048576
+      get().showToast(`正在下载 ${body.files} 个文件（${mb < 1 ? '不到 1' : mb.toFixed(mb < 10 ? 1 : 0)} MB），按画布上从上到下、从左到右编号，附清单`)
+    } catch (e) { get().showToast(`下载失败：${(e as Error).message}`, { tone: 'error' }) }
+  },
   setCanvasTool: (t) => { setCanvasPref('tool', t); set({ canvasTool: t }) },
   setGridStyle: (g) => { setCanvasPref('grid', g); set({ gridStyle: g }) },
+  setWheelMode: (w) => { setCanvasPref('wheel', w); set({ wheelMode: w }) },
+  swapFrames: (nodeId) => set((s) => ({
+    edges: s.edges.map((e) => (e.target !== nodeId ? e : e.targetHandle === 'first' ? { ...e, targetHandle: 'last' } : e.targetHandle === 'last' ? { ...e, targetHandle: 'first' } : e)),
+    saveState: 'dirty',
+  })),
   toggleView: (k) => { const on = !get()[k]; setViewPref(k, on); set({ [k]: on } as Pick<State, 'minimap' | 'snap'>) },
   async deleteProject(id) {
     await api.deleteProject(id)
@@ -816,6 +866,7 @@ export const useStore = create<State>((set, get) => ({
   },
 
   async openProject(id) {
+    set({ agentChange: null })
     const [p, outs] = await Promise.all([api.getProject(id), api.outputs(id)])
     const runStates: Record<string, NodeRunState> = {}
     for (const o of outs) runStates[o.nodeId] = { status: 'done', outputs: o.outputs, finishedAt: o.finishedAt, versions: o.versions }
@@ -1022,7 +1073,7 @@ export const useStore = create<State>((set, get) => ({
     Object.assign(sync, { base: p.graph, rev: p.updatedAt })
     const local = get().saveState === 'dirty' || get().saveState === 'error'
     set((st) => ({ ...adoptGraph(merged, st.nodes, st.edges), saveState: local && !same(merged, p.graph) ? 'dirty' : st.saveState === 'error' ? 'dirty' : st.saveState }))
-    if (agent && Date.now() - lastAgentToast > 8000) { lastAgentToast = Date.now(); get().showToast('Agent 修改了画布') }
+    if (agent && !get().agentChange && Date.now() - lastAgentToast > 8000) { lastAgentToast = Date.now(); get().showToast('Agent 修改了画布') }
   },
 
   async restoreSnapshot(sid) {
@@ -1053,6 +1104,8 @@ export const useStore = create<State>((set, get) => ({
       const st = get()
       if (e.kind === 'projects') { void api.listProjects().then((projects) => set({ projects })).catch(() => undefined); return }
       if (e.projectId !== st.projectId) { if (e.kind === 'project') void api.listProjects().then((projects) => set({ projects })).catch(() => undefined); return }
+      // an agent's edit says what it changed; the top bar offers 定位 / 撤销 (instead of a bare notice)
+      if (e.kind === 'project' && e.change) set({ agentChange: e.change })
       if (e.kind === 'project' && e.source !== CLIENT_ID && e.rev !== sync.rev) void get().pullCanvas(e.source === 'agent')
       if (e.kind === 'run' && st.runId !== e.runId) {
         if (e.source === 'agent') get().showToast('Agent 开始运行画布')

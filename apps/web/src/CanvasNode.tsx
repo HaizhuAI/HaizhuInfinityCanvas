@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Handle, Position, useReactFlow, type NodeProps } from '@xyflow/react'
-import { Ban, Film, Images, ScrollText, Star, Tags, Check, CircleCheck, CircleExclamationPoint, Clock, Copy, Download, Expand, FileArchive, GripVertical, Image as ImageIcon, Info, LayoutGrid, Play, Plus, Scissors, StepForward, WandSparkles, Table2, TriangleExclamationPoint, Upload, Video, X } from 'lucide-react'
+import { ArrowLeftRight, Ban, Film, Images, ScrollText, Star, Tags, Check, CircleCheck, CircleExclamationPoint, Clock, Copy, Download, Expand, FileArchive, GripVertical, Image as ImageIcon, Info, LayoutGrid, Play, Plus, Scissors, StepForward, WandSparkles, Table2, TriangleExclamationPoint, Upload, Video, X } from 'lucide-react'
 import { DND_MIME, readDrag, startDrag } from './dnd'
-import { BATCH_PORT, batchContents, MAX_SUBJECT_IMAGES, NODE_TYPE_MAP, REF_LOOK_LABEL, REF_LOOKS, SUBJECT_KIND_LABEL, SUBJECT_KINDS, type RefLook, type ModelKind, type NodeStatus, type PortValue, type Shot, type SubjectKind } from '@hzc/core'
+import { BATCH_PORT, batchContents, variationCount, MAX_SUBJECT_IMAGES, NODE_TYPE_MAP, REF_LOOK_LABEL, REF_LOOKS, SUBJECT_KIND_LABEL, SUBJECT_KINDS, type RefLook, type ModelKind, type NodeStatus, type PortValue, type Shot, type SubjectKind } from '@hzc/core'
 import { api, assetUrl } from './api'
 import { ASPECT_CSS, CATEGORY_COLOR, KIND_LABEL, NODE_ICON, PORT_COLOR, PORT_LABEL } from './icons'
 import { enterNode, successPulse } from './motion'
@@ -11,7 +11,8 @@ import { CompareBar } from './Compare'
 import { useStore, type CanvasNode, type CanvasNodeData } from './store'
 import { MentionTextarea } from './Mentions'
 import { useHoverPreview } from './hoverPreview'
-import { BatchBody, BatchChip, BatchFailed, groupByEntry, untag } from './Batch'
+import { BatchBody, BatchChip, BatchFailed, groupByEntry, untag, useBatchShape } from './Batch'
+import { formatMoney } from './money'
 
 export const STATUS: Record<NodeStatus, { label: string; Icon?: typeof Check }> = {
   idle: { label: '' },
@@ -333,6 +334,35 @@ function RefSetBar({ id, kind, named }: { id: string; kind: SubjectKind; named: 
   )
 }
 
+/** 互换首尾帧 (rc.23): with something wired into 首帧 or 尾帧, one click swaps them */
+function FrameSwap({ id }: { id: string }) {
+  const wired = useStore((s) => s.edges.filter((e) => e.target === id && (e.targetHandle === 'first' || e.targetHandle === 'last')).map((e) => e.targetHandle).sort().join(','))
+  const running = useStore((s) => s.runId !== null)
+  if (!wired) return null
+  const both = wired === 'first,last'
+  return (
+    <button type="button" className="btn xs nodrag frame-swap" disabled={running} onClick={() => useStore.getState().swapFrames(id)} data-testid="swap-frames"
+      title={both ? '首帧和尾帧互换（撤销可还原）' : wired === 'first' ? '把首帧改为尾帧' : '把尾帧改为首帧'}>
+      <ArrowLeftRight />{both ? '互换首尾帧' : wired === 'first' ? '改为尾帧' : '改为首帧'}
+    </button>
+  )
+}
+
+/** 预计费用 (rc.23): the person's per-call price × results per run × batch runs, before anything runs */
+function CostChip({ id, type, profileId, params }: { id: string; type: string; profileId?: string; params?: Record<string, unknown> }) {
+  const cost = useStore((s) => (profileId ? s.profiles.find((p) => p.id === profileId)?.cost : undefined))
+  const shape = useBatchShape(id)
+  if (!cost || shape?.runs === -1) return null
+  const count = type === 'image-gen' || type === 'video-gen' ? variationCount(params?.count) : 1
+  const runs = shape?.runs ?? 1
+  const parts = [runs > 1 ? `${runs} 条` : '', count > 1 ? `每次 ${count} 个` : ''].filter(Boolean)
+  return (
+    <span className="cost-chip" data-testid="node-cost" title={`按模型档案里填的单价 ${formatMoney(cost.amount, cost.currency)}/次估算；已有结果、没有改动的部分运行时直接复用，不再计费`}>
+      预计 {formatMoney(cost.amount * count * runs, cost.currency)}{parts.length ? `（${parts.join('，')}）` : ''}
+    </span>
+  )
+}
+
 function ModelChip({ id, kind, profileId, label, defLabel }: { id: string; kind: NonNullable<(typeof NODE_TYPE_MAP)[string]['modelKind']>; profileId?: string; label?: string; defLabel: string }) {
   const profiles = useStore((s) => s.profiles)
   const setNodeData = useStore((s) => s.setNodeData)
@@ -422,6 +452,7 @@ export function HzcNode({ id, type, data, selected }: NodeProps<CanvasNode>) {
         <div className="nbody">
           {def.category !== 'input' && <BatchChip id={id} params={data.params} />}
           {def.modelKind && <ModelChip id={id} kind={def.modelKind} profileId={data.profileId} label={data.label} defLabel={def.label} />}
+          {def.modelKind && <CostChip id={id} type={def.type} profileId={data.profileId} params={data.params} />}
 
           {genKind && type !== 'export' && (media.length
             ? <div className={`mwrap${media.length > 1 ? ' nmedia multi' : ''}${isRunning ? ' regen' : ''}`}>
@@ -434,6 +465,7 @@ export function HzcNode({ id, type, data, selected }: NodeProps<CanvasNode>) {
           {type === 'text' && <MentionTextarea className="nodrag nowheel" placeholder="写下剧本、创意或提示词…（@ 引用主体）" value={data.text ?? ''} onValue={(v) => useStore.getState().setNodeData(id, { text: v })} />}
           {type === 'subject' && <SubjectBody id={id} data={data} />}
           {type === 'batch' && <BatchBody id={id} data={data} />}
+          {type === 'video-gen' && <FrameSwap id={id} />}
           {(type === 'image-gen' || type === 'video-gen') && <OwnText id={id} port="prompt" text={data.text} rows={3} testid="gen-prompt" mentions placeholder={type === 'video-gen' ? '画面、主体动作与运镜…（@ 引用主体）' : '描述你想生成的画面…（@ 引用主体）'} />}
           {type === 'tts' && <OwnText id={id} port="in" text={data.text} rows={3} testid="tts-text" placeholder="要朗读的台词或旁白…" />}
           {type === 'director' && <OwnText id={id} port="in" text={data.text} rows={3} testid="director-idea" mentions placeholder="一句创意、一段故事或完整剧本…" />}

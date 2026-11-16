@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Bot, Check, Copy, Eye, EyeOff, Boxes, ChevronRight, CircleUser, LogOut, MonitorSmartphone, Palette, ShieldCheck, CircleAlert, CircleCheck, Clapperboard, Cpu, ExternalLink, Download, FileArchive, FileUp, Info, KeyRound, LoaderCircle, Pencil, PlugZap, Plus, RefreshCw, ScanSearch, Trash, X } from 'lucide-react'
 import { ADAPTER_LABEL, ADAPTERS, MODEL_KINDS, type AdapterId, type ModelKind, type ModelProfileInput, type ModelProfilePublic } from '@hzc/core'
 import { GROUP_LABEL, PRESETS, presetOf, type Preset, type PresetGroup, type PresetTarget } from './presets'
-import { api, auth, getToken, setToken, type AgentAccessState, type ConnTest, type SkillKind, type SkillMeta } from './api'
+import { api, auth, getToken, setToken, type AgentAccessState, type ConnTest, type SkillKind, type SkillMeta, diagnosticsUrl } from './api'
 import { useEscape } from './Overlays'
 import { KIND_COLOR, KIND_ICON, KIND_LABEL } from './icons'
 import { enterOverlay, motionEnabled, setMotionEnabled } from './motion'
@@ -685,6 +685,12 @@ function AboutPane() {
       <div>
         <h3>Haizhu Infinity Canvas</h3>
         <div className="muted">面向图像与视频创作者的无限画布。当前版本 v1.0.0-rc.22。</div>
+      </div>
+      <div className="field"><span>诊断包（反馈问题时附上）</span>
+        <div className="status-line">
+          <a className="btn xs" href={diagnosticsUrl()} download={`haizhu-诊断包-${new Date().toISOString().slice(0, 10)}.zip`} data-testid="download-diagnostics"><Download />导出诊断包</a>
+        </div>
+        <span className="help">包含版本、系统、FFmpeg、数据库检查、模型档案（只有类型、模型名和服务地址的域名）和最近的服务商任务；不含 API Key、口令、提示词和画布内容，错误信息里像密钥的内容已替换为 ***。</span>
       </div>
       <div className="field"><span>FFmpeg（视频镜头反推、导出成片需要）</span>
         <div className="status-line" data-testid="ffmpeg-status" style={{ '--c': f?.ok ? 'var(--ok)' : 'var(--warn)' } as React.CSSProperties}>

@@ -3,7 +3,7 @@ import { NodeToolbar, Position, useReactFlow, useViewport } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter,
-  Blocks, BookMarked, Camera, SquarePen, Grid3x3, Grip, Group, Hand, LayoutGrid, Magnet, Map as MapIcon, MousePointer2, ChevronLeft, ChevronRight, Download, Images, LayoutDashboard, Maximize, Minus, Plus, Redo2, Settings as SettingsIcon, Square, Undo2, X,
+  Blocks, BookMarked, Camera, Expand, Move, ZoomIn, SquarePen, Grid3x3, Grip, Group, Hand, LayoutGrid, Magnet, Map as MapIcon, MousePointer2, ChevronLeft, ChevronRight, Download, Images, LayoutDashboard, Maximize, Minus, Plus, Redo2, Settings as SettingsIcon, Square, Undo2, X,
 } from 'lucide-react'
 import { isGroup, type ArrangeKind, type NodeOutputs } from '@hzc/core'
 import { redo, undo } from './history'
@@ -64,6 +64,7 @@ const ARRANGE: { kind: ArrangeKind; label: string; Icon: typeof Blocks; sep?: bo
   { kind: 'bottom', label: '底对齐', Icon: AlignEndHorizontal },
   { kind: 'hspace', label: '水平等距', Icon: AlignHorizontalDistributeCenter, sep: true },
   { kind: 'vspace', label: '垂直等距', Icon: AlignVerticalDistributeCenter },
+  { kind: 'spread', label: '拉开重叠', Icon: Expand, sep: true },
 ]
 
 /**
@@ -93,6 +94,8 @@ export function SelectionBar() {
         <span className="sep" />
         <button className="btn ghost xs icon" onClick={() => tidyCanvas(fitView)} aria-label="整理所选" title="整理所选：按连线从左到右排好" data-testid="tidy-selection"><LayoutDashboard /></button>
         <button className="btn ghost xs icon" onClick={() => { if (st.groupSelection()) st.showToast('已分组：拖动标题栏整组移动，双击标题改名') }} aria-label="分组" title={`分组（${MOD} G）`} data-testid="group-selection"><Group /></button>
+        <span className="sep" />
+        <button className="btn ghost xs icon" onClick={() => void st.downloadResults(ids)} aria-label="下载所选结果" title="下载所选结果：打包成一个 ZIP，按画布上从上到下、从左到右编号" data-testid="download-selection"><Download /></button>
       </div>
     </NodeToolbar>
   )
@@ -118,6 +121,8 @@ export function FloatingToolbar() {
   const grid = useStore((s) => s.gridStyle)
   const setGrid = useStore((s) => s.setGridStyle)
   const GridIcon = grid === 'lines' ? Grid3x3 : grid === 'dots' ? Grip : Square
+  const wheel = useStore((s) => s.wheelMode)
+  const setWheel = useStore((s) => s.setWheelMode)
   return (
     <div className="ftoolbar" role="toolbar" aria-label="画布工具">
       <div className="toolseg" role="radiogroup" aria-label="拖动空白处">
@@ -128,6 +133,8 @@ export function FloatingToolbar() {
       <button className={`btn ghost sm icon${minimap ? ' on' : ''}`} onClick={() => toggleView('minimap')} aria-pressed={minimap} aria-label="小地图" title={minimap ? '隐藏小地图' : '显示小地图'} data-testid="toggle-minimap"><MapIcon /></button>
       <button className={`btn ghost sm icon${snap ? ' on' : ''}`} onClick={() => toggleView('snap')} aria-pressed={snap} aria-label="网格吸附" title={snap ? '关闭网格吸附' : '开启网格吸附：拖动时对齐网格'} data-testid="toggle-snap"><Magnet /></button>
       <button className="btn ghost sm icon" onClick={() => setGrid(GRID_NEXT[grid])} aria-label={`背景：${GRID_LABEL[grid]}`} title={`背景：${GRID_LABEL[grid]}（点击换成${GRID_LABEL[GRID_NEXT[grid]]}）`} data-testid="grid-style" data-grid={grid}><GridIcon /></button>
+      <button className="btn ghost sm icon" onClick={() => setWheel(wheel === 'zoom' ? 'pan' : 'zoom')} aria-label={`滚轮：${wheel === 'zoom' ? '缩放' : '平移'}`}
+        title={wheel === 'zoom' ? '滚轮：缩放（点击改为平移，适合触控板；按住 Ctrl / ⌘ 滚动仍是缩放）' : '滚轮：平移（按住 Ctrl / ⌘ 滚动缩放；点击改为缩放）'} data-testid="wheel-mode" data-wheel={wheel}>{wheel === 'zoom' ? <ZoomIn /> : <Move />}</button>
       <span className="sep" />
       <button className="btn ghost sm icon" onClick={() => undo()} disabled={!canUndo} aria-label="撤销" title={`撤销（${MOD} Z）`} data-testid="undo"><Undo2 /></button>
       <button className="btn ghost sm icon" onClick={() => redo()} disabled={!canRedo} aria-label="重做" title={`重做（${MOD} Shift Z）`} data-testid="redo"><Redo2 /></button>

@@ -1120,3 +1120,14 @@ textarea.mono { font: 12px/1.55 var(--mono); }
 .rv-stage img, .rv-stage video { max-width: 100%; max-height: 100%; object-fit: contain; }
 .rv-big .btn { color: #fff; }
 .rv-keys { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 12px; }
+
+/* ---- Agent 改动 (rc.23): what an agent just changed, in the top bar */
+.agent-bar { display: inline-flex; align-items: center; gap: 4px; max-width: min(520px, 42vw); height: 30px; padding: 0 4px 0 10px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface); color: var(--text-2); font-size: 12px; }
+.agent-bar > svg { width: 14px; height: 14px; color: var(--accent-hi); flex: none; }
+.agent-bar .txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 4px; }
+.agent-bar .txt b { color: var(--text); font-weight: 600; }
+.agent-bar .btn { height: 22px; }
+
+/* ---- 预计费用 on a node (rc.23) */
+.cost-chip { align-self: flex-start; font: 550 11.5px var(--mono); color: var(--muted); padding: 0 2px; }
+.frame-swap { align-self: flex-start; }
