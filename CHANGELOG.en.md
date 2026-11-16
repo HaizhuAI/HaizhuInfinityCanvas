@@ -4,6 +4,53 @@ Release notes in English. The Chinese notes are in [CHANGELOG.md](./CHANGELOG.md
 
 From 1.0.0-rc.9 on, every entry is a full translation of the Chinese one. Earlier versions are summarised under [Earlier versions](#earlier-versions-summary).
 
+## [1.0.0-rc.23] — 2026-11-16 (release candidate)
+
+"Workbench": as you asked, this time [BeefTV](https://github.com/glanderness/BeefTV) was **actually built and run on this machine** (source commit `9e825c1`, its Go backend and web front end), used feature by feature in a browser, and compared with this project (see section 6 of the [research report](./docs/00-research/07-beeftv.md)). Its licence is still source-available, so **only ideas were borrowed: no code, styles or assets were copied**. Using it side by side, the gaps were in everyday handling:
+- documents could not be dropped onto the canvas;
+- results could only be downloaded one at a time;
+- what an agent changed was unclear, and it could not be undone;
+- the cost only showed after clicking Run.
+
+The comparison also showed that dropping several files at once made their nodes overlap here (BeefTV does the same); that is fixed too. The planned "consistency" moves to rc.24, and "assistant and apps" to rc.25.
+
+### Added
+- **Documents dropped on the canvas become nodes**:
+  - `.txt`, `.md` and `.docx` become text nodes titled after the file. Word files give their body text, line breaks, tabs and tables (one line per row, cells separated by tabs); text deleted with tracked changes and field codes are left out.
+  - `.txt` files saved in GBK by older Windows editors are read correctly (UTF-8 first, else GB18030).
+  - `.csv` becomes a batch node (first column, one entry per row).
+  - An old `.doc` asks you to save it as `.docx` in Word first; one document can be up to 10 MB.
+- **Download the selected results**: select some nodes (or a group), then ⤓ on the selection toolbar or "下载结果" in the right-click menu. Their current results come as one ZIP.
+  - Files are numbered as you see them on the canvas: top to bottom, then left to right (nodes within 48 px of a row's top share the row): `01_`, `02_` …
+  - Names say which node (and batch entry) a file came from. A node name that already ends in the extension is not given it twice (`pic.png`, not `pic.png.png`). Text nodes and text results are saved as `.txt`.
+  - A `清单.csv` lists every file with its node, entry and review tag.
+  - Review mode adds "下载标为好的" (download those tagged good).
+  - The server streams the ZIP, so the browser holds nothing in memory; it works on web deployments too (the link carries the access token).
+- **Cost before running**: with a priced model chosen, the node itself shows "预计 ¥4（2 条，每次 2 个）". It follows the model, the variation count and the batch size as you change them. Unchanged parts with existing results are reused, so the actual cost can be lower.
+- **Swap first and last frame**: a video generation node with a first and / or last frame wired shows "互换首尾帧" (or "改为尾帧 / 改为首帧" when only one is wired). It can be undone.
+- **Wheel setting**: a wheel switch on the toolbar. Zoom (the default, as before) or pan (for trackpads; Ctrl / ⌘ + wheel still zooms). It is remembered.
+- **Spread out**: the selection toolbar adds "拉开重叠". The selected nodes keep their relative positions and move out from the top-left until none overlap; a selection that doesn't overlap stays put.
+- **Agent change record**: when Claude Code or another agent changes the canvas over MCP, the top bar says who and what, for example "Claude Code：添加了 2 个节点", with two actions:
+  - **定位** (locate) selects and shows the nodes it changed.
+  - **撤销** (undo) takes back just that change: nodes it added are removed, nodes it edited go back, nodes it deleted return. Nodes you edited after the agent are kept, and the notice says how many. The canvas before the undo is kept in the version history ("撤销 Claude Code 的改动前"), so the undo can itself be undone.
+  - Each canvas keeps its last 30 agent changes. The agent's name is the one it gives when it connects (Claude Code, Codex, Cursor …).
+- **Diagnostics bundle**: Settings → About → "导出诊断包", to attach to a problem report.
+  - It contains versions, system, FFmpeg status, a database check and its size, storage use, the model profiles (type, adapter, model name and the endpoint's domain only) and the latest 200 provider jobs with their status and errors.
+  - It does **not** contain API keys, access tokens, prompts, canvas contents or file names. Anything in an error message that looks like a key is replaced with `***`.
+- Tests:
+  - End to end, `e2e/workbench-flow.cjs`: dropping `.csv` / `.docx` / GBK `.txt` / a picture without overlaps, the cost on a node, swapping frames, the wheel switch, the selected-results ZIP and its list, locating and undoing a Claude Code change, the diagnostics bundle.
+  - Core: recognising and decoding documents, Word text, comparing and undoing agent changes, spreading out.
+  - Server: the results ZIP (order, names, tag filter, access token), reading `.docx`, a diagnostics bundle without any key, recording and undoing MCP changes.
+
+### Fixed
+- Dropping or pasting several files at once made the new nodes overlap: they were laid out 320 px apart while wide nodes are 336 px. The block now goes to a free spot with cells of 380 × 440 px.
+
+### Changed
+- The server tests allow 60 seconds for setup: on a busy machine a new workspace can take more than 10 seconds.
+- The shortcut sheet lists both uses of the wheel.
+- Roadmap: rc.23 "workbench" inserted; "consistency" moves to rc.24 and "assistant and apps" to rc.25.
+- Third-party notices: the BeefTV line lists the ideas taken after this run-and-compare round.
+
 ## [1.0.0-rc.22] — 2026-11-15 (release candidate, published as a pre-release: installers, server package and Docker image `1.0.0-rc.22` / `:rc`)
 
 "Batch and review": the two items planned for rc.22. When a list of prompts, a set of pictures or a spreadsheet needs the same treatment, you no longer copy nodes one by one; and once there are many results, you can look through them in one grid, tag them and choose the ones to use. Batches change the "a node runs once" way of running, so caching, cost estimates and the parallel limits now work entry by entry. Canvases without batches stay exactly as they were: their cache keys are unchanged, so existing results are still reused after the upgrade.

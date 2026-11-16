@@ -83,6 +83,7 @@
 13. **拆镜头与图片工具**：任意视频一键拆成每个镜头的关键帧、片段和原音轨（本机完成，不花钱），用来研究或复刻参考片；任意图片可以换角度、重新打光、宫格切分；视频节点的时长、分辨率、「生成声音」跟着模型变（Seedance 2.0 到 15 秒、2.5 与 MiniMax H3 到 30 秒）；还能为 Claude Code 导出一份 SKILL.md（见[调研：Toonflow](./docs/00-research/06-toonflow.md)）。
 14. **画布版本记录与排版工具**：保存时自动留版本（大量删除之前一定会留），可以手动保存并命名、只读预览、看清「恢复后会怎样」再恢复，恢复也能撤销；多选后一键对齐、等距、只整理选中的；选择 / 抓手两种工具、网格线 / 点阵 / 无；鼠标停在视频上即静音预览开头几秒（见[使用指南](./docs/03-guide/canvas-basics.md#版本记录rc21-起)）。
 15. **批量与复核**：一个批量节点放一批提示词、一组图片或一张 CSV，下游每条运行一次（每条单独缓存、单独计费，失败的条目单独重试），两个批量可以交叉或配对；结果多了用复核网格看完全部版本与条目，键盘打 好 / 待定 / 不要 标签、选用（见[使用指南](./docs/03-guide/canvas-basics.md#批量一批条目每条运行一次rc22-起)）。
+16. **工作台手感**：剧本（.txt / .md / .docx）和 CSV 直接拖进画布；选中的结果一键打包成一个按画布顺序编号、带清单的 ZIP；生成前在节点上看到预计费用；Claude Code 改了画布会写明改了什么，可定位、可只撤销它的改动；需要反馈问题时一键导出不含密钥的诊断包（依据：本机实际运行 BeefTV 的[对比](./docs/00-research/07-beeftv.md)）。
 
 
 ## 文档导航
@@ -152,6 +153,7 @@ WebUI 容器部署：复制 `.env.example` 为 `.env` 并设置 `HZC_TOKEN`，�
 - **Shots and image tools**: split any video into each shot's keyframe, clip and the original soundtrack, locally and for free; change a picture's camera angle, relight it, or cut a contact sheet into its cells. Video nodes offer the lengths, resolutions and native sound their model supports (Seedance 2.0 up to 15 s, 2.5 and MiniMax H3 up to 30 s). A SKILL.md teaches Claude Code to use the canvas.
 - **Version history and layout tools**: the canvas keeps versions as you work (always before a large deletion), or by hand with a name; preview one read-only, see what restoring would change, and undo a restore. Align and space the selected nodes, tidy just the selection, switch between select and hand tools, pick lines, dots or no grid, and preview a video by resting the pointer on it.
 - **Batch and review**: a batch node holds a list of prompts, a set of files or a CSV column, and everything downstream runs once per entry (each entry cached and priced on its own; failed entries retried alone). Two batches can be crossed or paired. Review mode shows every version and entry of a node in one grid, tagged good / maybe / reject from the keyboard.
+- **Workbench**: drop scripts (.txt / .md / .docx) and CSV files straight onto the canvas; download the selected results as one ZIP numbered in canvas order, with a list; see the estimated cost on a node before running; see what an agent changed, jump to it, and undo just its change; export a diagnostics bundle without any keys.
 - **Providers**: Volcano Ark (Seedance), Alibaba Bailian (Wan), Kling, MiniMax, Zhipu, SiliconFlow, Runway and ElevenLabs have native adapters. OpenAI-compatible APIs, Replicate, fal and local models (Ollama) also work.
 - **Claude Code (MCP)**: one command adds the desktop app to Claude Code as a local MCP server. Claude builds nodes, writes prompts and estimates the cost; it only runs after you agree. The open canvas shows every change live. The web version connects over HTTP with a key.
 - **Runs everywhere**: Windows, macOS (Apple silicon and Intel), Linux (x64 and arm64), web / Docker, and a multi-user site with sign-up and private workspaces.
