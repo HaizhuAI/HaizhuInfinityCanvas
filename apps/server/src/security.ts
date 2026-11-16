@@ -83,7 +83,7 @@ export class FailureThrottle {
 const PUBLIC_API = new Set(['/api/health'])
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 /** routes that may take the token as ?t= (img / video / download links cannot send headers) */
-const TOKEN_IN_QUERY = new Set(['/api/assets/:id', '/api/projects/:id/bundle'])
+const TOKEN_IN_QUERY = new Set(['/api/assets/:id', '/api/projects/:id/bundle', '/api/projects/:id/results.zip', '/api/diagnostics.zip'])
 
 export function installSecurity(app: FastifyInstance, opts: SecurityOptions) {
   const extra = (opts.allowedHosts ?? []).map((h) => h.trim().toLowerCase()).filter(Boolean)

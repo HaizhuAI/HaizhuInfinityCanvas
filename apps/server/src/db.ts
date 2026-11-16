@@ -17,6 +17,8 @@ function mediaIn(outputs: Record<string, { type?: string; assetId?: string; mime
 export const MAX_VERSIONS = 30
 /** cached batch entries kept per node */
 export const MAX_BATCH_KEPT = 500
+/** agent changes kept per canvas (for 撤销) */
+export const MAX_AGENT_CHANGES = 30
 
 // Loaded at runtime via require so bundlers (tsup/esbuild) cannot strip the `node:` prefix,
 // which would turn the import into the non-existent "sqlite" package.
@@ -119,6 +121,11 @@ export class Store {
         outputs TEXT NOT NULL, finished_at TEXT NOT NULL,
         PRIMARY KEY (project_id, node_id, cache_key)
       );
+      CREATE TABLE IF NOT EXISTS agent_changes (
+        id TEXT PRIMARY KEY, project_id TEXT NOT NULL, created_at TEXT NOT NULL, client TEXT NOT NULL, tool TEXT NOT NULL,
+        summary TEXT NOT NULL, nodes TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL, undone_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS agent_changes_by_project ON agent_changes (project_id, created_at);
       CREATE TABLE IF NOT EXISTS result_tags (
         project_id TEXT NOT NULL, node_id TEXT NOT NULL, result_key TEXT NOT NULL, tag TEXT NOT NULL, updated_at TEXT NOT NULL,
         PRIMARY KEY (project_id, node_id, result_key)
@@ -222,6 +229,52 @@ export class Store {
     this.db.prepare('INSERT OR REPLACE INTO batch_outputs VALUES (?,?,?,?,?)').run(projectId, nodeId, cacheKey, JSON.stringify(outputs), new Date().toISOString())
     this.db.prepare(`DELETE FROM batch_outputs WHERE project_id = ? AND node_id = ? AND cache_key NOT IN
       (SELECT cache_key FROM batch_outputs WHERE project_id = ? AND node_id = ? ORDER BY finished_at DESC LIMIT ?)`).run(projectId, nodeId, projectId, nodeId, MAX_BATCH_KEPT)
+  }
+
+  // ---------- 诊断包 (rc.23): counts, recent provider jobs (no URLs, no outputs) and a database check
+  diagnostics() {
+    const count = (sql: string) => Number((this.db.prepare(sql).get() as { n: number }).n)
+    const jobStatus = Object.fromEntries((this.db.prepare('SELECT status, COUNT(*) AS n FROM jobs GROUP BY status').all() as { status: string; n: number }[]).map((r) => [r.status, r.n]))
+    const jobs = (this.db.prepare('SELECT created_at, updated_at, adapter, status, error FROM jobs ORDER BY updated_at DESC LIMIT 200').all() as Record<string, string | null>[])
+      .map((r) => ({ createdAt: r.created_at!, updatedAt: r.updated_at!, adapter: r.adapter!, status: r.status!, error: r.error ?? undefined }))
+    let check = 'ok'
+    try { check = (this.db.prepare('PRAGMA quick_check').all() as { quick_check: string }[]).map((r) => r.quick_check).join('; ') } catch (e) { check = `failed: ${(e as Error).message}` }
+    const pages = count('SELECT page_count * page_size AS n FROM pragma_page_count(), pragma_page_size()')
+    return {
+      check, sizeMB: Math.round(pages / 104857.6) / 10,
+      keyed: new Set((this.db.prepare('SELECT id FROM profiles WHERE secret IS NOT NULL').all() as { id: string }[]).map((r) => r.id)),
+      counts: {
+        projects: count('SELECT COUNT(*) AS n FROM projects'), profiles: count('SELECT COUNT(*) AS n FROM profiles'), assets: count('SELECT COUNT(*) AS n FROM assets'),
+        results: count('SELECT COUNT(*) AS n FROM node_outputs'), versions: count('SELECT COUNT(*) AS n FROM node_versions'), snapshots: count('SELECT COUNT(*) AS n FROM project_snapshots'),
+        agentChanges: count('SELECT COUNT(*) AS n FROM agent_changes'), jobs: jobStatus,
+      },
+      jobs,
+    }
+  }
+
+  // ---------- agent changes (rc.23): each canvas edit an agent made, with the canvas before and after
+  addAgentChange(c: { projectId: string; client: string; tool: string; summary: string; nodeIds: string[]; before: unknown; after: unknown }) {
+    const id = randomUUID(), createdAt = new Date().toISOString()
+    this.db.prepare('INSERT INTO agent_changes (id, project_id, created_at, client, tool, summary, nodes, before, after) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(id, c.projectId, createdAt, c.client, c.tool, c.summary, JSON.stringify(c.nodeIds), JSON.stringify(c.before), JSON.stringify(c.after))
+    this.db.prepare('DELETE FROM agent_changes WHERE project_id = ? AND id NOT IN (SELECT id FROM agent_changes WHERE project_id = ? ORDER BY created_at DESC LIMIT ?)')
+      .run(c.projectId, c.projectId, MAX_AGENT_CHANGES)
+    return { id, createdAt }
+  }
+
+  /** newest first, without the canvases */
+  listAgentChanges(projectId: string, limit = 20) {
+    return (this.db.prepare('SELECT id, created_at, client, tool, summary, nodes, undone_at FROM agent_changes WHERE project_id = ? ORDER BY created_at DESC LIMIT ?').all(projectId, limit) as Record<string, string | null>[])
+      .map((r) => ({ id: r.id!, createdAt: r.created_at!, client: r.client!, tool: r.tool!, summary: r.summary!, nodeIds: JSON.parse(r.nodes!) as string[], undone: !!r.undone_at }))
+  }
+
+  getAgentChange(projectId: string, id: string) {
+    const r = this.db.prepare('SELECT before, after, undone_at, client, summary FROM agent_changes WHERE project_id = ? AND id = ?').get(projectId, id) as Record<string, string | null> | undefined
+    return r ? { before: JSON.parse(r.before!) as ProjectGraph, after: JSON.parse(r.after!) as ProjectGraph, undone: !!r.undone_at, client: r.client!, summary: r.summary! } : undefined
+  }
+
+  markAgentChangeUndone(projectId: string, id: string) {
+    this.db.prepare('UPDATE agent_changes SET undone_at = ? WHERE project_id = ? AND id = ?').run(new Date().toISOString(), projectId, id)
   }
 
   // ---------- review tags (rc.22): 好 / 待定 / 不要 on a node's results, by file (or by text)
@@ -472,6 +525,7 @@ export class Store {
     this.db.prepare('DELETE FROM node_versions WHERE project_id = ?').run(id)
     this.db.prepare('DELETE FROM batch_outputs WHERE project_id = ?').run(id)
     this.db.prepare('DELETE FROM result_tags WHERE project_id = ?').run(id)
+    this.db.prepare('DELETE FROM agent_changes WHERE project_id = ?').run(id)
     return this.db.prepare('DELETE FROM projects WHERE id = ?').run(id).changes > 0
   }
 

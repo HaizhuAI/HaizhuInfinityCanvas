@@ -49,8 +49,11 @@ export class AgentAccess {
 
 // ---------------------------------------------------------------- change feed
 
+/** what an agent just changed on a canvas (rc.23): shown on the page with 定位 / 撤销 */
+export interface AgentChangeNote { id: string; client: string; summary: string; nodeIds: string[] }
+
 export type ChangeEvent =
-  | { kind: 'project'; projectId: string; rev: string; source?: string }
+  | { kind: 'project'; projectId: string; rev: string; source?: string; change?: AgentChangeNote }
   | { kind: 'run'; projectId: string; runId: string; source?: string }
   | { kind: 'outputs'; projectId: string; nodeIds: string[] }
   | { kind: 'projects' }

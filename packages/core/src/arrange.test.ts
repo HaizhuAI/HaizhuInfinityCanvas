@@ -31,3 +31,16 @@ describe('arrangeNodes (对齐与分布)', () => {
     expect(arrangeNodes([n('a', 5, 5)], 'left').size).toBe(0)
   })
 })
+
+describe('拉开重叠 (spread)', () => {
+  it('scales the layout out just enough that nothing overlaps; leaves a tidy selection alone', () => {
+    const n = (id: string, x: number, y: number) => ({ id, type: 'text', position: { x, y }, measured: { width: 300, height: 200 } })
+    const pos = arrangeNodes([n('a', 0, 0), n('b', 150, 50), n('c', 150, 50)], 'spread')
+    const box = (id: string, x: number, y: number) => ({ id, ...(pos.get(id) ?? { x, y }) })
+    const all = [box('a', 0, 0), box('b', 150, 50), box('c', 150, 50)]
+    for (const p of all) for (const q of all) if (p.id < q.id) expect(p.x + 300 + 20 <= q.x || q.x + 300 + 20 <= p.x || p.y + 200 + 20 <= q.y || q.y + 200 + 20 <= p.y).toBe(true)
+    expect(pos.has('a')).toBe(false) // the top-left node stays
+    expect(all[1]!.x).toBeLessThan(all[2]!.x)  // order kept
+    expect(arrangeNodes([n('a', 0, 0), n('b', 400, 0)], 'spread').size).toBe(0)
+  })
+})

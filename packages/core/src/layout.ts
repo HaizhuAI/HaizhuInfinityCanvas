@@ -77,7 +77,7 @@ export function findFreeSpot(
 }
 
 /** 对齐与分布 (rc.21): the multi-selection toolbar's arrangements */
-export type ArrangeKind = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom' | 'hspace' | 'vspace'
+export type ArrangeKind = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom' | 'hspace' | 'vspace' | 'spread'
 
 /**
  * New positions for `nodes` aligned to the edge / centre of their joint bounds, or spaced evenly
@@ -93,6 +93,19 @@ export function arrangeNodes<N extends Parameters<typeof nodeBox>[0] & { id: str
   const put = (b: (typeof items)[number], x: number, y: number) => {
     x = Math.round(x); y = Math.round(y)
     if (x !== Math.round(b.x) || y !== Math.round(b.y)) out.set(b.id, { x, y })
+  }
+  // 拉开重叠 (rc.23, after BeefTV's 自适应整理): the same layout, scaled out from its top-left corner
+  // just enough that no two nodes overlap (nodes on the very same spot are fanned out first)
+  if (kind === 'spread') {
+    const g = minGap / 2
+    const seen = new Map<string, number>()
+    const base = items.map((b) => { const k = `${Math.round(b.x)},${Math.round(b.y)}`; const n = seen.get(k) ?? 0; seen.set(k, n + 1); return { ...b, x: b.x + n * 24, y: b.y + n * 24 } })
+    const overlap = (bs: typeof base) => bs.some((a, i) => bs.some((b, j) => j > i && a.x < b.x + b.w + g && b.x < a.x + a.w + g && a.y < b.y + b.h + g && b.y < a.y + a.h + g))
+    for (let f = 1; f < 12; f *= 1.06) {
+      const bs = base.map((b) => ({ ...b, x: x0 + (b.x - x0) * f, y: y0 + (b.y - y0) * f }))
+      if (!overlap(bs)) { bs.forEach((b, i) => put(items[i]!, b.x, b.y)); return out }
+    }
+    return out
   }
   if (kind === 'hspace' || kind === 'vspace') {
     const h = kind === 'hspace'

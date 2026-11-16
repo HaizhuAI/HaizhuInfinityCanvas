@@ -196,6 +196,31 @@ describe('MCP tools', () => {
     ])
   })
 
+  it('rc.23: each agent edit is recorded with who made it and what changed; undo keeps later edits', async () => {
+    await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '3.0' } })
+    const events: ChangeEvent[] = []
+    hubFor(store).on((e) => events.push(e))
+    const { project_id } = await tool('create_project', { name: '改动记录' })
+    const added = await tool('add_nodes', { project_id, nodes: [{ key: 'a', type: 'text', text: '甲' }, { key: 'b', type: 'text', text: '乙' }] })
+    const ev = events.find((e) => e.kind === 'project' && e.change) as Extract<ChangeEvent, { kind: 'project' }>
+    expect(ev.change).toMatchObject({ client: 'Claude Code', summary: '添加了 2 个节点', nodeIds: [added.created.a, added.created.b] })
+    const list = (await app.inject({ method: 'GET', url: `/api/projects/${project_id}/agent-changes` })).json().changes
+    expect(list).toEqual([expect.objectContaining({ id: ev.change!.id, client: 'Claude Code', tool: 'add_nodes', summary: '添加了 2 个节点', undone: false })])
+
+    // you then edit one of the nodes it added
+    const p = store.getProject(project_id)!
+    store.saveProject(project_id, { graph: { ...p.graph, nodes: p.graph.nodes.map((n) => (n.id === added.created.a ? { ...n, data: { ...n.data, text: '我改过' } } : n)) } })
+    const undo = await app.inject({ method: 'POST', url: `/api/projects/${project_id}/agent-changes/${ev.change!.id}/undo` })
+    expect(undo.statusCode).toBe(200)
+    expect(undo.json()).toMatchObject({ restored: 1, kept: 1, client: 'Claude Code' })
+    expect(store.getProject(project_id)!.graph.nodes.map((n) => n.data.text)).toEqual(['我改过'])
+    expect(store.listSnapshots(project_id).some((s) => s.label === '撤销 Claude Code 的改动前')).toBe(true)
+    expect((await app.inject({ method: 'POST', url: `/api/projects/${project_id}/agent-changes/${ev.change!.id}/undo` })).statusCode).toBe(409)
+    // an edit that changes nothing is not recorded
+    await tool('update_node', { project_id, node_id: added.created.a, text: '我改过' })
+    expect((await app.inject({ method: 'GET', url: `/api/projects/${project_id}/agent-changes` })).json().changes).toHaveLength(1)
+  })
+
   it('uploads local files as input nodes and subjects; prompt_guide follows the target model', async () => {
     store.createProfile({ name: 'Seedance', kind: 'video', adapter: 'ark', endpoint: 'http://127.0.0.1:9/ark', model: 'doubao-seedance-2-5', apiKey: 'k' })
     const { project_id } = await tool('create_project', { name: 'x' })

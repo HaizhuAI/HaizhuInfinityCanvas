@@ -3,7 +3,7 @@ import fastifyStatic from '@fastify/static'
 import { createReadStream, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import { ADAPTERS, sanitizeEditedStoryboard, shotsPromptText, StoryboardParseError, type Shot, cleanOptimizedPrompt, isOptimizeLang, optimizePromptRequest, promptFamily, PROMPT_FAMILY_LABEL, validateProfileInput, type AdapterId, type ModelKind, type ProjectGraph, isResultKey, isResultTag } from '@hzc/core'
+import { ADAPTERS, sanitizeEditedStoryboard, shotsPromptText, StoryboardParseError, type Shot, cleanOptimizedPrompt, isOptimizeLang, optimizePromptRequest, promptFamily, PROMPT_FAMILY_LABEL, validateProfileInput, type AdapterId, type ModelKind, type ProjectGraph, isResultKey, isResultTag, type ResultTag, DOCX_MIME, MAX_DOCUMENT_BYTES, wordXmlToText, undoGraphChange } from '@hzc/core'
 import type { Store } from './db'
 import { QuotaError, type AssetStore } from './assets'
 import type { Engine } from './engine'
@@ -15,7 +15,9 @@ import { runAssistant, type CanvasSummary, type ChatTurn } from './assistant'
 import { chatAdapterFor, ProviderError } from './providers'
 import { SecretError } from './secrets'
 import { BundleError, importBundle, isGraph, planBundle } from './bundle'
-import { ZIP_MAX, ZipError, zipChunks } from './zip'
+import { planResultsZip } from './results'
+import { diagnosticsEntries } from './diagnostics'
+import { ZIP_MAX, ZipError, readZip, zipBuffer, zipChunks } from './zip'
 import { FailureThrottle, LOOPBACK, installSecurity, sameOrigin } from './security'
 import { AgentAccess, CanvasEditError, hubFor, importDrama } from './agent'
 import { shotsToGraph, splitShots, videoOfNode } from './shots'
@@ -39,7 +41,7 @@ export interface AppOptions {
   webDir?: string
   /**
    * Optional access token for WebUI deployments, sent as the `x-hzc-token` header.
-   * Only `GET /api/assets/:id` and `GET /api/projects/:id/bundle` additionally accept `?t=`, because
+   * Only `GET /api/assets/:id`, `GET /api/projects/:id/bundle` and `GET /api/projects/:id/results.zip` additionally accept `?t=`, because
    * <img>/<video> tags and plain download links cannot send headers.
    */
   accessToken?: string
@@ -246,6 +248,77 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     reply.header('x-content-type-options', 'nosniff')
     reply.header('cache-control', 'no-store')
     return reply.send(Readable.from(zipChunks(b.entries())))
+  })
+
+  // ---- 诊断包 (rc.23): versions, system, FFmpeg, database check, profiles without keys, recent jobs (masked)
+  app.get('/api/diagnostics.zip', async (req, reply) => {
+    const w = ws(req)
+    const usage = w.assets.usage()
+    const latest = w.backups?.list()[0]
+    const entries = diagnosticsEntries({
+      store: w.store, version: APP_VERSION, ffmpeg: await ffmpegInfo(), storage: { used: usage.used, quota: usage.quota },
+      backups: w.backups ? { count: w.backups.list().length, latest: latest?.createdAt } : undefined,
+      recovery: w.recovery, maxParallel: w.engine.maxParallel, accounts: !!opts.accounts,
+    })
+    reply.header('content-type', 'application/zip')
+    reply.header('content-disposition', 'attachment')
+    reply.header('x-content-type-options', 'nosniff')
+    reply.header('cache-control', 'no-store')
+    return reply.send(zipBuffer(entries))
+  })
+
+  // ---- agent changes (rc.23): what agents changed on a canvas over MCP, and undoing one of those changes
+  app.get<{ Params: { id: string } }>('/api/projects/:id/agent-changes', async (req, reply) =>
+    ws(req).store.getProject(req.params.id) ? { changes: ws(req).store.listAgentChanges(req.params.id) } : reply.code(404).send({ error: 'not found' }))
+
+  app.post<{ Params: { id: string; cid: string } }>('/api/projects/:id/agent-changes/:cid/undo', async (req, reply) => {
+    const { store, engine } = ws(req)
+    const p = store.getProject(req.params.id)
+    const c = p && store.getAgentChange(p.id, req.params.cid)
+    if (!p || !c) return reply.code(404).send({ error: 'not found' })
+    if (c.undone) return reply.code(409).send({ error: '这次改动已经撤销过了' })
+    if (engine.isRunning(p.id)) return reply.code(409).send({ error: '画布正在运行，等运行结束后再撤销' })
+    const r = undoGraphChange(p.graph, c.before, c.after)
+    // the canvas as it was is kept in the version history first, so the undo can itself be undone there
+    store.addSnapshot(p.id, p.graph, 'before-restore', `撤销 ${c.client} 的改动前`)
+    const saved = store.saveProject(p.id, { graph: r.graph }, { snapshot: false })!
+    store.markAgentChangeUndone(p.id, req.params.cid)
+    const client = req.headers['x-hzc-client']
+    hubFor(store).emit({ kind: 'project', projectId: p.id, rev: saved.updatedAt, source: typeof client === 'string' ? client.slice(0, 64) : 'undo' })
+    return { rev: saved.updatedAt, restored: r.restored, kept: r.kept.length, client: c.client }
+  })
+
+  // ---- documents dropped on the canvas (rc.23): the text of a Word file (.txt / .md / .csv are read in the page)
+  app.addContentTypeParser(DOCX_MIME, { parseAs: 'buffer', bodyLimit: MAX_DOCUMENT_BYTES }, (_req, body, done) => done(null, body))
+  app.post('/api/documents/docx-text', { bodyLimit: MAX_DOCUMENT_BYTES }, async (req, reply) => {
+    if (!Buffer.isBuffer(req.body)) return reply.code(415).send({ error: `send the .docx as ${DOCX_MIME}` })
+    let xml: Buffer | undefined
+    try {
+      // a .docx is a ZIP; only its main part is needed (a crafted file must not expand without limit)
+      xml = readZip(req.body, { maxEntries: 5000, maxTotal: 200 * 1024 * 1024 }).find((e) => e.name === 'word/document.xml')?.data
+    } catch { /* not a ZIP: answered below */ }
+    if (!xml) return reply.code(400).send({ error: '这不是有效的 Word 文档（.docx）：旧的 .doc 请先在 Word 里另存为 .docx' })
+    return { text: wordXmlToText(xml.toString('utf8')) }
+  })
+
+  // ---- 下载所选结果 (rc.23): the current results of some nodes as one ZIP, numbered in reading order
+  //   ?nodes=id,id (default: every node with a result) &tags=good,maybe (only results tagged so)
+  app.get<{ Params: { id: string }; Querystring: { nodes?: string; tags?: string; check?: string } }>('/api/projects/:id/results.zip', async (req, reply) => {
+    const list = (v?: string) => (typeof v === 'string' && v ? v.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 2000) : undefined)
+    const tags = list(req.query.tags)
+    if (tags?.some((t) => !isResultTag(t))) return reply.code(400).send({ error: 'tags must be good, maybe or reject' })
+    const plan = planResultsZip(ws(req).store, ws(req).assets, req.params.id, { nodeIds: list(req.query.nodes), tags: tags as ResultTag[] | undefined })
+    if (!plan) return reply.code(404).send({ error: 'not found' })
+    if (!plan.files) return reply.code(404).send({ error: tags ? '所选节点里没有这样标记的结果' : '所选节点还没有可下载的结果' })
+    if (plan.size > ZIP_MAX - 64 * 1024 * 1024) return reply.code(413).send({ error: '所选结果超过 4 GB，无法打包成一个文件：少选一些再试' })
+    // the page asks first, so an empty selection gets a message instead of a downloaded error
+    if (req.query.check) return { files: plan.files, size: plan.size }
+    reply.header('content-type', 'application/zip')
+    reply.header('content-disposition', 'attachment') // the page names it (see the bundle above)
+    reply.header('x-content-type-options', 'nosniff')
+    reply.header('cache-control', 'no-store')
+    reply.header('x-hzc-files', String(plan.files))
+    return reply.send(Readable.from(zipChunks(plan.entries())))
   })
 
   app.addContentTypeParser(['application/zip', 'application/x-zip-compressed'], { parseAs: 'buffer', bodyLimit: BUNDLE_LIMIT }, (_req, body, done) => done(null, body))

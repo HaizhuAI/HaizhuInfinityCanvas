@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, isAbsolute, join } from 'node:path'
 import {
-  videoCaps, MAX_BATCH_RUNS, isResultKey, isResultTag, resultKey, type ResultTag, NODE_TYPES, NODE_TYPE_MAP, PROMPT_FAMILY_LABEL, groupMembers, isGroup, promptFamily, promptGuide,
+  videoCaps, MAX_BATCH_RUNS, diffGraphs, diffIsEmpty, diffSummary, touchedNodes, isResultKey, isResultTag, resultKey, type ResultTag, NODE_TYPES, NODE_TYPE_MAP, PROMPT_FAMILY_LABEL, groupMembers, isGroup, promptFamily, promptGuide,
   type NodeOutputs, type NodeRunState, type PortValue, type ProjectGraph, type RunEvent,
 } from '@hzc/core'
 import type { Store } from './db'
@@ -12,7 +12,7 @@ import { extractFrame, ffmpegInfo, MediaError, probe, run as runCmd, withTemp } 
 import { shotsToGraph, splitShots, SPLIT_MAX_SHOTS, videoOfNode } from './shots'
 import {
   AGENT_PARAMS, CanvasEditError, TEXT_TYPES, addToGraph, groupInGraph, hubFor, importDrama, removeFromGraph, updateInGraph,
-  type EdgeSpec, type NodePatch, type NodeSpec,
+  type AgentChangeNote, type EdgeSpec, type NodePatch, type NodeSpec,
 } from './agent'
 
 /**
@@ -83,9 +83,33 @@ function project(ctx: McpContext, args: Json) {
 }
 
 /** save a changed canvas and tell open pages */
-function saveGraph(ctx: McpContext, projectId: string, graph: ProjectGraph) {
+/** the name an MCP client gave in initialize (Claude Code, Codex …), per workspace */
+const clientNames = new WeakMap<Store, string>()
+const KNOWN_CLIENTS: Record<string, string> = { 'claude-code': 'Claude Code', 'claude-ai': 'Claude', codex: 'Codex', 'codex-mcp-client': 'Codex', cursor: 'Cursor', 'cursor-vscode': 'Cursor' }
+function clientLabel(info: unknown): string | undefined {
+  if (!info || typeof info !== 'object') return undefined
+  const { name, title } = info as { name?: unknown; title?: unknown }
+  const raw = (typeof title === 'string' && title.trim()) || (typeof name === 'string' && name.trim()) || ''
+  if (!raw) return undefined
+  return KNOWN_CLIENTS[raw.toLowerCase()] ?? raw.replace(/[\u0000-\u001f<>]/g, '').slice(0, 40)
+}
+
+/** save an agent's edit: kept with the canvas before it (for 撤销), and announced with what changed */
+function saveGraph(ctx: McpContext, projectId: string, graph: ProjectGraph, tool = 'edit') {
+  const before = ctx.store.getProject(projectId)?.graph
   const p = ctx.store.saveProject(projectId, { graph })!
-  hubFor(ctx.store).emit({ kind: 'project', projectId, rev: p.updatedAt, source: 'agent' })
+  let change: AgentChangeNote | undefined
+  if (before) {
+    const d = diffGraphs(before, graph)
+    if (!diffIsEmpty(d)) {
+      const client = clientNames.get(ctx.store) ?? 'Agent'
+      const summary = diffSummary(d)
+      const nodeIds = touchedNodes(d)
+      const { id } = ctx.store.addAgentChange({ projectId, client, tool, summary, nodeIds, before, after: graph })
+      change = { id, client, summary, nodeIds }
+    }
+  }
+  hubFor(ctx.store).emit({ kind: 'project', projectId, rev: p.updatedAt, source: 'agent', ...(change ? { change } : {}) })
   return p
 }
 
@@ -285,7 +309,7 @@ const TOOLS: Tool[] = [
     run: async (a, ctx) => {
       const p = project(ctx, a)
       const r = addToGraph(ctx, p.graph, Array.isArray(a.nodes) ? (a.nodes as NodeSpec[]) : [], Array.isArray(a.edges) ? (a.edges as EdgeSpec[]) : [])
-      saveGraph(ctx, p.id, r.graph)
+      saveGraph(ctx, p.id, r.graph, 'add_nodes')
       return { created: r.created, edges_added: r.edges, ...(r.warnings.length ? { warnings: r.warnings } : {}) }
     },
   },
@@ -303,7 +327,7 @@ const TOOLS: Tool[] = [
     run: async (a, ctx) => {
       const p = project(ctx, a)
       const r = updateInGraph(ctx, p.graph, need(a, 'node_id'), a as NodePatch)
-      saveGraph(ctx, p.id, r.graph)
+      saveGraph(ctx, p.id, r.graph, 'update_node')
       return { ok: true, ...(r.warnings.length ? { warnings: r.warnings } : {}) }
     },
   },
@@ -314,7 +338,7 @@ const TOOLS: Tool[] = [
     run: async (a, ctx) => {
       const p = project(ctx, a)
       const r = groupInGraph(p.graph, ids(a.node_ids) ?? [], s(a.name) ?? '分组')
-      saveGraph(ctx, p.id, r.graph)
+      saveGraph(ctx, p.id, r.graph, 'group_nodes')
       return { group_id: r.id }
     },
   },
@@ -343,7 +367,7 @@ const TOOLS: Tool[] = [
         })
       }
       const r = importDrama(ctx, p.graph, files, a.protocol)
-      saveGraph(ctx, p.id, r.graph)
+      saveGraph(ctx, p.id, r.graph, 'import_drama')
       return { imported: r.kinds, ...r.counts, protocol: r.protocol, ...(r.warnings.length ? { warnings: r.warnings } : {}), hint: 'Subjects can get reference pictures in the app (subject node → 生成参考图组); run the keyframes first, then the videos.' }
     },
   },
@@ -370,7 +394,7 @@ const TOOLS: Tool[] = [
       try {
         const split = await splitShots(ctx.assets, asset.file, { threshold: a.threshold as number, maxShots: a.max_shots as number, clips: a.clips !== false, audio: a.audio !== false })
         const r = shotsToGraph(ctx.store.getProject(p.id)!.graph, node.id, split, String(node.data.label ?? '视频'))
-        saveGraph(ctx, p.id, r.graph)
+        saveGraph(ctx, p.id, r.graph, 'split_shots')
         return { shots: split.shots.map((s, i) => ({ shot: i + 1, start: Math.round(s.start * 100) / 100, end: Math.round(s.end * 100) / 100 })), clips: split.shots.filter((s) => s.clip).length, audio: !!split.audio, added_nodes: r.added, ...(split.warnings.length ? { warnings: split.warnings } : {}) }
       } catch (e) {
         if (e instanceof MediaError) throw new ToolError(e.message)
@@ -416,7 +440,7 @@ const TOOLS: Tool[] = [
       const p = project(ctx, a)
       if (ctx.engine.isRunning(p.id)) throw new ToolError('画布正在运行，等运行结束（wait_for_run）后再删除')
       const r = removeFromGraph(p.graph, ids(a.node_ids) ?? [], Array.isArray(a.edges) ? (a.edges as EdgeSpec[]) : [])
-      saveGraph(ctx, p.id, r.graph)
+      saveGraph(ctx, p.id, r.graph, 'remove')
       return { removed_nodes: r.nodes, removed_edges: r.edges }
     },
   },
@@ -462,7 +486,7 @@ const TOOLS: Tool[] = [
         const p = project(ctx, a)
         const type = meta.mime.split('/')[0]!
         const r = addToGraph(ctx, p.graph, [{ key: 'file', type, label: name.slice(0, 40), asset_id: meta.id }], [])
-        saveGraph(ctx, p.id, r.graph)
+        saveGraph(ctx, p.id, r.graph, 'upload_asset')
         out.node_id = r.created.file
       }
       return out
@@ -666,6 +690,8 @@ export async function handleMcpMessage(msg: unknown, ctx: McpContext): Promise<u
   const params = (m.params && typeof m.params === 'object' ? m.params : {}) as Json
   switch (m.method) {
     case 'initialize': {
+      const who = clientLabel(params.clientInfo)
+      if (who) clientNames.set(ctx.store, who)
       const asked = s(params.protocolVersion)
       const protocolVersion = asked && (MCP_PROTOCOLS as readonly string[]).includes(asked) ? asked : MCP_PROTOCOLS[0]
       return ok(m.id, {
