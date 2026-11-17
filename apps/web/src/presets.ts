@@ -126,6 +126,7 @@ export const PRESETS: Preset[] = [
   },
   // ------------------------------------------------ 本机
   { id: 'ollama', label: 'Ollama', group: 'local', local: true, kinds: { llm: t('ollama', 'http://127.0.0.1:11434'), vlm: t('ollama', 'http://127.0.0.1:11434') } },
+  { id: 'haizhu-image', label: '海柱本机生图网关', group: 'local', local: true, kinds: { image: t('openai-compat', 'http://127.0.0.1:8920/v1', ['nano-banana-pro', 'nano-banana-2'], { _imageRefs: 'json' }) } },
   { id: 'lmstudio', label: 'LM Studio', group: 'local', local: true, kinds: chat('http://127.0.0.1:1234/v1') },
   { id: 'kokoro', label: 'Kokoro / 本机 TTS', group: 'local', local: true, kinds: { tts: t('openai-compat', 'http://127.0.0.1:8880/v1') } },
 ]

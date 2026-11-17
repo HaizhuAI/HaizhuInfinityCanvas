@@ -10,6 +10,7 @@ import { tidyLayout } from './layout'
 import { instantiate, saveMyTemplate, type MyTemplate } from './myTemplates'
 import { canvasToolPref, gridStylePref, setCanvasPref, setViewPref, viewPref, wheelModePref, type CanvasTool, type GridStyle, type WheelMode } from './theme'
 import { clearDraft, readDraft, sameGraph, writeDraft } from './draft'
+import { withCharacterAnchor } from '@hzc/core'
 
 export type CanvasNodeData = { label?: string; profileId?: string; text?: string; params?: Record<string, unknown>; assetId?: string; mime?: string; /** multi-model comparison group */ compare?: string; /** group frames: their size */ size?: { w: number; h: number } }
 export type CanvasNode = Node<CanvasNodeData>
@@ -165,6 +166,9 @@ export interface State {
   runQueue: string[][]
   /** the bottom generate bar (always shown on an empty canvas; otherwise when opened, or once used) */
   composerOpen: boolean
+  characterStudio: { at?: { x: number; y: number } } | null
+  openCharacterStudio: (at?: { x: number; y: number }) => void
+  closeCharacterStudio: () => void
 
   init: () => Promise<void>
   loadProfiles: () => Promise<void>
@@ -416,6 +420,10 @@ export const useStore = create<State>((set, get) => ({
   },
   dismissCheck: () => set({ pendingCheck: null }),
 
+  characterStudio: null,
+  openCharacterStudio: (at) => { if (get().projectId) set({ characterStudio: { at } }) },
+  closeCharacterStudio: () => set({ characterStudio: null }),
+
   bindUnbound: (kind, profileId) => {
     const { nodes, profiles } = get()
     const ids = new Set(profiles.map((p) => p.id))
@@ -523,8 +531,18 @@ export const useStore = create<State>((set, get) => ({
   linkRefResult: (nodeId, outputs) => {
     const st = get()
     const n = st.nodes.find((x) => x.id === nodeId)
-    const slot = n?.data.params?.refSlot as { subject?: string; view?: string; look?: RefLook } | undefined
     const pic = outputs?.out?.find((v) => v.type === 'image') as { assetId: string; mime: string } | undefined
+    const characterId = n?.data.params?.characterAnchorFor
+    if (typeof characterId === 'string' && pic) {
+      const subject = st.nodes.find((x) => x.id === characterId && x.type === 'subject')
+      if (!subject) return
+      const data = withCharacterAnchor({ ...subject, type: 'subject' }, { assetId: pic.assetId, mime: pic.mime })
+      if (data) set((s) => ({ nodes: s.nodes.map((x) => x.id === characterId ? { ...x, data } : x), saveState: 'dirty' }))
+      const rest = [...new Set(st.edges.filter((e) => e.source === nodeId && e.targetHandle === 'ref' && !st.runStates[e.target]?.outputs && !st.runNodeIds.includes(e.target)).map((e) => e.target))]
+      if (data && rest.length) refOffer = { text: `锚点已放进 @${String(subject.data.params?.name ?? '角色')}。确认形象后可生成其余 ${rest.length} 项`, rest }
+      return
+    }
+    const slot = n?.data.params?.refSlot as { subject?: string; view?: string; look?: RefLook } | undefined
     if (!slot?.subject || !slot.view || !pic) return
     const subj = st.nodes.find((x) => x.id === slot.subject && x.type === 'subject')
     const sub = subj && subjectOf({ id: subj.id, type: 'subject', data: subj.data })
@@ -871,7 +889,20 @@ export const useStore = create<State>((set, get) => ({
     const runStates: Record<string, NodeRunState> = {}
     for (const o of outs) runStates[o.nodeId] = { status: 'done', outputs: o.outputs, finishedAt: o.finishedAt, versions: o.versions }
     Object.assign(sync, { projectId: p.id, base: p.graph, rev: p.updatedAt, pull: false })
-    set({ projectId: p.id, projectName: p.name, ...fromGraph(p.graph), saveState: 'saved', saveFailures: 0, saveBlocked: false, runStates, runId: null, versionLists: {}, runNodeIds: [], assistantTurns: loadTurns(p.id), assistantBusy: false })
+    // A generation may have completed after the browser closed. Recover its identity reference
+    // from the saved output without replaying the live run's follow-up toast.
+    const bySubject = new Map(p.graph.nodes.map((n) => [n.id, n]))
+    let recovered = false
+    for (const anchor of p.graph.nodes) {
+      const target = anchor.data.params?.characterAnchorFor
+      const pic = runStates[anchor.id]?.outputs?.out?.find((v) => v.type === 'image')
+      const subject = typeof target === 'string' ? bySubject.get(target) : undefined
+      if (!subject || !pic || pic.type !== 'image') continue
+      const data = withCharacterAnchor(subject, { assetId: pic.assetId, mime: pic.mime })
+      if (data) { bySubject.set(subject.id, { ...subject, data }); recovered = true }
+    }
+    const show = recovered ? { ...p.graph, nodes: [...bySubject.values()] } : p.graph
+    set({ projectId: p.id, projectName: p.name, ...fromGraph(show), saveState: recovered ? 'dirty' : 'saved', saveFailures: 0, saveBlocked: false, runStates, runId: null, characterStudio: null, versionLists: {}, runNodeIds: [], assistantTurns: loadTurns(p.id), assistantBusy: false })
     // an agent may be running this canvas right now
     const running = await api.activeRun(p.id).catch(() => null)
     if (running?.runId && get().projectId === p.id && !get().runId) void get().followRun(running.runId)

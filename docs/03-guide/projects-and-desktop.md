@@ -22,7 +22,7 @@
 | 系统 | 文件 | 说明 |
 | --- | --- | --- |
 | Windows 10 / 11（x64） | `…-win-x64-setup.exe`（安装版）、`…-win-x64-portable.exe`（便携版） | Windows on ARM 设备可以直接运行 x64 版（系统自带转译）。接入 Claude Code 请用安装版 |
-| macOS 12+（Apple 芯片 / Intel） | `…-mac-arm64.dmg` / `…-mac-x64.dmg`（另有同名 `.zip`） | 没有 Apple 开发者证书，只做了临时签名、没有公证：第一次打开时右键 → 打开，或「系统设置 → 隐私与安全性 → 仍要打开」 |
+| macOS 13+（Apple 芯片 / Intel） | `…-mac-arm64.dmg` / `…-mac-x64.dmg`（另有同名 `.zip`） | 没有 Apple 开发者证书，只做了临时签名、没有公证：如首次启动被阻止，见 [Apple 的打开说明](https://support.apple.com/zh-cn/102445) |
 | Linux（x64 / arm64） | `.AppImage`、`.deb` | AppImage 需要执行权限（`chmod +x`）；deb 安装到 `/opt/HaizhuInfinityCanvas` |
 
 安装包由 GitHub Actions 的「Build installers」流水线构建，每个系统都会真正启动一次应用做冒烟测试（界面、后台服务崩溃后自动恢复、Agent 桥接）。

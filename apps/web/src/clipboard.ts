@@ -1,4 +1,5 @@
 import type { Edge } from '@xyflow/react'
+import { remapCharacterAnchor } from '@hzc/core'
 import { uid, useStore, type CanvasNode } from './store'
 
 /**
@@ -37,7 +38,7 @@ function insert(c: Clip, offset: number, at?: { x: number; y: number }): number 
   // at a point (right-click paste): the group's top-left lands there; otherwise offset from the originals
   const minX = Math.min(...c.nodes.map((n) => n.position.x)), minY = Math.min(...c.nodes.map((n) => n.position.y))
   const dx = at ? at.x - minX : offset, dy = at ? at.y - minY : offset
-  const nodes = c.nodes.map((n) => ({ ...n, id: map.get(n.id)!, position: { x: n.position.x + dx, y: n.position.y + dy }, data: own(n.data) }))
+  const nodes = c.nodes.map((n) => ({ ...n, id: map.get(n.id)!, position: { x: n.position.x + dx, y: n.position.y + dy }, data: remapCharacterAnchor(own(n.data), map) }))
   const edges = c.edges.map((e) => ({ ...e, id: `e_${uid()}`, source: map.get(e.source)!, target: map.get(e.target)! }))
   useStore.getState().insertGraph(nodes, edges)
   return nodes.length
@@ -62,7 +63,7 @@ export function leaveCopies(ids: string[]): number {
   const picked = nodes.filter((n) => set.has(n.id))
   if (!picked.length) return 0
   const map = new Map(picked.map((n) => [n.id, `n_${uid()}`]))
-  const copies = picked.map(({ id, type, position, data }) => ({ id: map.get(id)!, type, position: { ...position }, data: own(data) }) as CanvasNode)
+  const copies = picked.map(({ id, type, position, data }) => ({ id: map.get(id)!, type, position: { ...position }, data: remapCharacterAnchor(own(data), map) }) as CanvasNode)
   const links = edges.filter((e) => set.has(e.source) && set.has(e.target)).map((e) => ({ id: `e_${uid()}`, source: map.get(e.source)!, sourceHandle: e.sourceHandle, target: map.get(e.target)!, targetHandle: e.targetHandle }))
   useStore.getState().insertGraph(copies, links, false)
   return copies.length

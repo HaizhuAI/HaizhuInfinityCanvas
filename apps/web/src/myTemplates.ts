@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphNode, ProjectGraph } from '@hzc/core'
+import { remapCharacterAnchor, type GraphEdge, type GraphNode, type ProjectGraph } from '@hzc/core'
 import { uid } from './store'
 
 /**
@@ -45,7 +45,7 @@ export function instantiate(g: ProjectGraph, at: { x: number; y: number }): Proj
   const map = new Map(g.nodes.map((n) => [n.id, `${n.type === 'group' ? 'g' : 'n'}_${uid()}`]))
   return {
     version: 1,
-    nodes: g.nodes.map((n) => ({ ...n, id: map.get(n.id)!, position: { x: n.position.x + at.x, y: n.position.y + at.y }, data: { ...n.data } })),
+    nodes: g.nodes.map((n) => ({ ...n, id: map.get(n.id)!, position: { x: n.position.x + at.x, y: n.position.y + at.y }, data: remapCharacterAnchor(n.data, map) })),
     edges: g.edges.filter((e) => map.has(e.source) && map.has(e.target)).map((e) => ({ ...e, id: `e_${uid()}`, source: map.get(e.source)!, target: map.get(e.target)! })),
   }
 }

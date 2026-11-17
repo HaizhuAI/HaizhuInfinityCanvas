@@ -146,8 +146,19 @@ jobs:
           grep -q 'window ready, brand="Haizhu Infinity Canvas' "$HZC_SMOKE_OUT"
           grep -q 'after server restart, brand="Haizhu Infinity Canvas' "$HZC_SMOKE_OUT"
           grep -q 'mcp bridge ok' "$HZC_SMOKE_OUT"
-          # the Intel build is there too
-          ls -d apps/desktop/release/mac/*.app
+          # verify the Intel bundle's signature even though this runner launches the arm64 build.
+          INTEL_APP="$(ls -d apps/desktop/release/mac/*.app | head -1)"
+          codesign --verify --deep --strict "$INTEL_APP"
+      - name: Both macOS formats exist for each architecture
+        if: runner.os == 'macOS'
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          for arch in arm64 x64; do
+            for ext in dmg zip; do
+              package="apps/desktop/release/HaizhuInfinityCanvas-$VER-mac-$arch.$ext"
+              test -s "$package" || { echo "::error::Missing or empty $package"; exit 1; }
+            done
+          done
       - name: List packages
         shell: bash
         run: ls -la apps/desktop/release | grep -Ei '\.(exe|appimage|deb|dmg|zip)$' || true
@@ -344,6 +355,10 @@ jobs:
       - name: Version
         run: |
           VER=$(node -p "require('./package.json').version")
+          if [[ "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_NAME" != "v$VER" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package version $VER"
+            exit 1
+          fi
           echo "VER=$VER" >> "$GITHUB_ENV"
           echo "RELEASE_TAG=v$VER" >> "$GITHUB_ENV"
       - name: Release notes (zh + en, from the changelogs)

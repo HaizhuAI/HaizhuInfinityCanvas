@@ -3,7 +3,7 @@ import { NodeToolbar, Position, useReactFlow, useViewport } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter,
-  Blocks, BookMarked, Camera, Expand, Move, ZoomIn, SquarePen, Grid3x3, Grip, Group, Hand, LayoutGrid, Magnet, Map as MapIcon, MousePointer2, ChevronLeft, ChevronRight, Download, Images, LayoutDashboard, Maximize, Minus, Plus, Redo2, Settings as SettingsIcon, Square, Undo2, X,
+  Blocks, BookMarked, Camera, Contact, Expand, Move, ZoomIn, SquarePen, Grid3x3, Grip, Group, Hand, LayoutGrid, Magnet, Map as MapIcon, MousePointer2, ChevronLeft, ChevronRight, Download, Images, LayoutDashboard, Maximize, Minus, Plus, Redo2, Settings as SettingsIcon, Square, Undo2, X,
 } from 'lucide-react'
 import { isGroup, type ArrangeKind, type NodeOutputs } from '@hzc/core'
 import { redo, undo } from './history'
@@ -24,6 +24,8 @@ export function Rail() {
     </button>
   )
   const openProjects = useStore((s) => s.setProjectsOpen)
+  const openCharacterStudio = useStore((s) => s.openCharacterStudio)
+  const hasProject = useStore((s) => !!s.projectId)
   return (
     <nav className="rail" aria-label="工作区">
       <button className="rail-btn" aria-label="我的画布" onClick={() => openProjects(true)} data-testid="rail-projects">
@@ -33,6 +35,9 @@ export function Rail() {
       {btn('library', '组件库', Blocks)}
       {btn('assets', '素材库', Images)}
       {btn('prompts', '提示词库', BookMarked)}
+      <button className="rail-btn" aria-label="角色工坊" onClick={() => openCharacterStudio()} disabled={!hasProject} data-testid="rail-character-studio">
+        <Contact aria-hidden="true" /><span className="tip" aria-hidden="true">角色工坊</span>
+      </button>
       <span className="rail-sep" />
       <button className="rail-btn" aria-label="设置" onClick={() => openSettings(true)} data-testid="rail-settings">
         <SettingsIcon aria-hidden="true" /><span className="tip" aria-hidden="true">设置</span>

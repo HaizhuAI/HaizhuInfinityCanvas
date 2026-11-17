@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
-import { BookmarkCheck, Cable, Clapperboard, CornerDownLeft, LayoutTemplate, Search } from 'lucide-react'
+import { BookmarkCheck, Cable, Clapperboard, Contact, CornerDownLeft, LayoutTemplate, Search } from 'lucide-react'
 import { CATEGORY_LABEL, NODE_TYPE_MAP, NODE_TYPES, canConnect, type NodeTypeDef, type PortType } from '@hzc/core'
 import { PORT_LABEL } from './icons'
 import { CATEGORY_COLOR, KIND_COLOR, KIND_ICON, KIND_LABEL, KIND_TO_NODE, NODE_ICON } from './icons'
@@ -87,6 +87,8 @@ function PaletteBody() {
         run: () => add(n.type), terms: `${n.label} ${n.description} ${n.type}` })
     }
     // a short-drama project made with shuohao-skills (rc.19)
+    if (!connect) out.push({ key: 'import:character', group: '导入', label: '角色工坊 / 导入角色卡', desc: '把角色卡变成画布主体，并生成三视图、表情和造型素材', color: 'var(--accent)', Icon: Contact,
+      run: () => useStore.getState().openCharacterStudio(at), terms: '角色 人物 角色卡 导入 三视图 表情 character card studio SillyTavern' })
     if (!from) out.push({ key: 'import:drama', group: '导入', label: '导入短剧工程（shuohao-skills）…', desc: '选择 outline / cast / art / script / storyboard JSON：角色、场景、道具成为主体，分镜展开成分组、分镜图和视频节点', color: 'var(--accent)', Icon: Clapperboard,
       run: () => pickDramaFiles((files) => void useStore.getState().importDrama(files)), terms: '导入 短剧 工程 shuohao 小说 分镜 剧本 角色 import drama novel storyboard json' })
     // 我的模板: groups saved for reuse (rc.17)

@@ -1,8 +1,8 @@
-import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Background, BackgroundVariant, MiniMap, ReactFlow, SelectionMode, ReactFlowProvider, useReactFlow, useStore as useFlowStore, type Edge, type NodeMouseHandler, type OnConnectEnd, type OnNodeDrag } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { ArrowRight, Bot, Check, ChevronDown, Crosshair, Undo2, Download, FileUp, CircleStop, CloudCheck, History, Info, LoaderCircle, MessagesSquare, Package, PanelRightOpen, Play, Plus, TriangleExclamationPoint, Keyboard, LayoutGrid, Moon, Sun, X } from 'lucide-react'
-import { MAX_DOCUMENT_BYTES, NODE_TYPE_MAP, decodeText, findFreeSpot, documentKind, documentTitle, groupMembers, isGroup, normalizeDocumentText } from '@hzc/core'
+import { MAX_DOCUMENT_BYTES, NODE_TYPE_MAP, buildCharacterCanvas, characterHandle, decodeText, findFreeSpot, documentKind, documentTitle, groupMembers, isGroup, normalizeDocumentText, subjectsOf } from '@hzc/core'
 import { HzcNode, RUNNABLE } from './CanvasNode'
 import { Composer } from './Composer'
 import { StoryboardTable } from './StoryboardTable'
@@ -29,12 +29,15 @@ import { TEMPLATES } from './templates'
 import { inspectorPref, setInspectorPref, resolvedTheme, setThemePref } from './theme'
 import { useAddNode } from './useAddNode'
 import { formatMoney } from './money'
-import { frameSize, useStore, type CanvasNode, type State } from './store'
+import { defaultProfileFor, frameSize, uid, useStore, type CanvasNode, type State } from './store'
 import { useShallow } from 'zustand/react/shallow'
 import { api, bundleUrl } from './api'
 import type { ProjectGraph } from '@hzc/core'
+import type { CharacterStudioSubmission } from './CharacterStudio'
 
-export const APP_VERSION = 'v1.0.0-rc.23'
+const CharacterStudio = lazy(() => import('./CharacterStudio').then(({ CharacterStudio }) => ({ default: CharacterStudio })))
+
+export const APP_VERSION = 'v1.0.0-rc.24'
 
 const nodeTypes = {
   ...Object.fromEntries(
@@ -549,8 +552,52 @@ function ProjectWorkspace({ inspector, setInspector }: { inspector: boolean; set
       </div>
       <CommandPalette />
       <CanvasHelpers />
+      <CharacterStudioOverlay />
     </ReactFlowProvider>
   )
+}
+
+function CharacterStudioOverlay() {
+  const entry = useStore((s) => s.characterStudio)
+  return entry ? <Suspense fallback={null}><CharacterStudioBody at={entry.at} /></Suspense> : null
+}
+
+function CharacterStudioBody({ at }: { at?: CanvasNode['position'] }) {
+  const { freeSpot } = useAddNode()
+  const profiles = useStore((s) => s.profiles)
+  const running = useStore((s) => !!(s.runId || s.pendingCheck || s.pendingRun))
+  const [projectId] = useState(() => useStore.getState().projectId)
+  const [references] = useState(() => {
+    const s = useStore.getState()
+    return s.nodes.flatMap((n) => {
+      if (!n.selected || (n.type !== 'image' && n.type !== 'image-gen')) return []
+      const result = s.runStates[n.id]?.outputs?.out?.find((v) => v.type === 'image')
+      const image = n.type === 'image' ? n.data : result?.type === 'image' ? result : undefined
+      return image?.assetId && image.mime ? [{ assetId: image.assetId, mime: image.mime, name: n.data.label ?? '画布参考图' }] : []
+    })
+  })
+  const onApply = (input: CharacterStudioSubmission, run: boolean) => {
+    const s = useStore.getState()
+    if (!projectId || s.projectId !== projectId) throw new Error('画布已切换，请在当前画布里重新打开角色工坊。')
+    if (run && (s.runId || s.pendingCheck || s.pendingRun)) throw new Error('画布正在运行。可先添加节点，或等这次运行结束。')
+    if (run && !s.profiles.some((p) => p.kind === 'image' && p.id === input.profileId)) throw new Error('请选择可用的图片模型。')
+    const names = new Set(subjectsOf({ nodes: s.nodes.map((n) => ({ ...n, type: n.type ?? '' })) }).map((n) => n.name))
+    const handle = characterHandle(input.name, names)
+    const { graph, subjectId, initialRun } = buildCharacterCanvas(input, handle, at ?? freeSpot(), uid)
+    const origin = graph.nodes[0]!.position
+    const spot = findFreeSpot(s.nodes, origin, graph.nodes[0]!.data.size ?? { w: 320, h: 370 })
+    const nodes: CanvasNode[] = graph.nodes.map((n) => ({ ...n, position: { x: n.position.x + spot.x - origin.x, y: n.position.y + spot.y - origin.y } }))
+    s.insertGraph(nodes, graph.edges, false)
+    s.closeCharacterStudio()
+    s.selectNode(subjectId)
+    s.showNodes(nodes.map((n) => n.id))
+    if (input.references.length) void s.loadAssets().catch(() => {})
+    if (run && initialRun.length) void s.runNodes(initialRun)
+    else s.showToast(`已添加 @${handle}${input.outputs.length ? ` 和 ${input.outputs.length} 项角色资产` : ''}`)
+  }
+  const st = useStore.getState()
+  return <CharacterStudio profiles={profiles} preferredProfileId={defaultProfileFor('image-gen', profiles)} referencedAssets={references} running={running}
+    onClose={st.closeCharacterStudio} onOpenSettings={() => { st.closeCharacterStudio(); st.openSettings({ tab: 'profiles', addKind: 'image' }) }} onApply={onApply} />
 }
 
 /** pauses between automatic save retries after failures (then every 60 s) */
@@ -615,6 +662,7 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       const st = useStore.getState()
       const editing = !!(e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')
+      if (st.characterStudio) return
       const overlay = st.settingsOpen || st.palette.open || !!st.pendingRun || !!st.pendingCheck || st.shortcutsOpen || !!st.lightbox || st.projectsOpen || st.historyOpen || !!st.compareSetup || !!st.compareView || !!st.storyboardEdit || !!st.timelineEdit || !!st.reviewNode
       const mod = e.metaKey || e.ctrlKey
       if (mod && e.key === 'Enter' && !overlay) { e.preventDefault(); if (!st.runId && st.nodes.length) void st.runNodes(); return }
@@ -662,7 +710,7 @@ export function App() {
     const onPaste = (e: ClipboardEvent) => {
       pasteSeen = true
       const st = useStore.getState()
-      if ((e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable="true"]') || st.settingsOpen || st.palette.open) return
+      if ((e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable="true"]') || st.settingsOpen || st.palette.open || st.characterStudio) return
       const files = Array.from(e.clipboardData?.files ?? []).filter((f) => /^(image|video|audio)\//.test(f.type))
       if (files.length) { e.preventDefault(); void addMediaFiles(files); return }
       if (pasteNodes()) e.preventDefault()
@@ -675,7 +723,7 @@ export function App() {
       if (!dir || e.metaKey || e.ctrlKey || e.altKey) return
       const st = useStore.getState()
       if ((e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"], .assistant, .lpanel, [role="menu"]')) return
-      if (st.settingsOpen || st.palette.open || st.pendingRun || st.pendingCheck || st.shortcutsOpen || st.lightbox || st.projectsOpen || st.historyOpen || st.compareSetup || st.compareView || st.storyboardEdit || st.timelineEdit || st.reviewNode) return
+      if (st.settingsOpen || st.palette.open || st.pendingRun || st.pendingCheck || st.shortcutsOpen || st.lightbox || st.projectsOpen || st.historyOpen || st.compareSetup || st.compareView || st.storyboardEdit || st.timelineEdit || st.reviewNode || st.characterStudio) return
       const step = st.snap ? 24 : e.shiftKey ? 10 : 1
       if (st.nudge(dir[0] * step, dir[1] * step)) { e.preventDefault(); e.stopPropagation() }
     }

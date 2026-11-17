@@ -15,7 +15,7 @@
 
 <p align="center"><img src="docs/images/pipeline.webp" alt="画布上的一条完整流程：参考图反推、出图、生成视频和配音，右侧是所选节点的属性" width="100%"></p>
 
-- 当前版本：**v1.0.0-rc.21**（候选版，在 [Releases](https://github.com/HaizhuAI/HaizhuInfinityCanvas/releases) 标为 Pre-release）
+- 当前版本：**v1.0.0-rc.24**（候选版，在 [Releases](https://github.com/HaizhuAI/HaizhuInfinityCanvas/releases) 标为 Pre-release）
 - 源码状态：**公开仓库（源码可见）**，但尚未授予开源许可，保留所有权利（见 [LICENSE](./LICENSE)）
 - 目标平台：网页版（浏览器 / Docker，可开启注册登录部署成多人网站）· Windows 桌面版 · macOS 桌面版（Apple 芯片 / Intel）· Linux 桌面版（x64 / arm64）
 
@@ -57,7 +57,7 @@
 | 系统 | 文件 | 说明 |
 | --- | --- | --- |
 | Windows 10 / 11 | `…-win-x64-setup.exe`（安装版）· `…-win-x64-portable.exe`（便携版） | Windows on ARM 可直接运行 x64 版；没有代码签名，SmartScreen 提示时点「更多信息 → 仍要运行」 |
-| macOS 12+ | `…-mac-arm64.dmg`（Apple 芯片）· `…-mac-x64.dmg`（Intel） | 未公证：第一次打开时右键 → 打开 |
+| macOS 13+ | `…-mac-arm64.dmg`（Apple 芯片）· `…-mac-x64.dmg`（Intel） | 未公证；如首次启动被阻止，见 [Apple 的打开说明](https://support.apple.com/zh-cn/102445) |
 | Linux 桌面 | `.AppImage` · `.deb`（x64 / arm64） | AppImage 需要 `chmod +x` |
 | 服务器（网页版，不用 Docker） | `haizhu-infinity-canvas-<版本>-server.tar.gz` | 需要 Node.js 22.13+；解压后 `./start.sh`，见包内 README |
 | Docker（x64 / arm64） | `docker pull ghcr.io/haizhuai/haizhu-infinity-canvas:<版本>`（最新候选版：`:rc`） | 或用仓库里的 `docker-compose.yml`：`docker compose pull && docker compose up -d`；设置 `HZC_TOKEN`，或开启账号模式部署成多人网站 |
@@ -111,6 +111,7 @@
 | [docs/03-guide/model-providers.md](./docs/03-guide/model-providers.md) | 使用指南：接入各家服务商（火山方舟、百炼万相、可灵、MiniMax、智谱、硅基流动、Runway、ElevenLabs、Gemini…）与参数怎么传 |
 | [docs/03-guide/director-skills.md](./docs/03-guide/director-skills.md) | 使用指南：导演 Skill、分镜展开、快速添加 |
 | [docs/03-guide/short-drama.md](./docs/03-guide/short-drama.md) | 使用指南：短剧工坊——主体参考图组、导入 shuohao-skills 短剧工程、短剧分镜 Skill、和 Claude Code 一起用 |
+| [docs/03-guide/character-studio.md](./docs/03-guide/character-studio.md) | 使用指南：导入角色卡、生成三视图与表情，复用角色素材 |
 | [docs/03-guide/agent-mcp.md](./docs/03-guide/agent-mcp.md) | 使用指南：让 Claude Code 等 Agent 操作画布（MCP）：桌面版一条命令导入、WebUI / 多人网站用 HTTP + 密钥、工具列表、费用确认与安全 |
 | [docs/03-guide/video-and-export.md](./docs/03-guide/video-and-export.md) | 使用指南：FFmpeg、视频提示词反推、导出成片、剪辑工程 |
 | [docs/03-guide/projects-and-desktop.md](./docs/03-guide/projects-and-desktop.md) | 使用指南：项目包、桌面版数据与 API Key 保护、WebUI / Docker 部署、安全部署清单、数据备份与恢复 |

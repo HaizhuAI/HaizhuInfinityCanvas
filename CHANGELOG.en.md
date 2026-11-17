@@ -4,6 +4,13 @@ Release notes in English. The Chinese notes are in [CHANGELOG.md](./CHANGELOG.md
 
 From 1.0.0-rc.9 on, every entry is a full translation of the Chinese one. Earlier versions are summarised under [Earlier versions](#earlier-versions-summary).
 
+## [1.0.0-rc.24] — 2026-11-17 (release candidate)
+
+### Added
+- **Character Studio**: Import CCv1 / v2 / v3 cards from tools such as SillyTavern (JSON or a PNG with embedded card data), plain text, Markdown, or reference images. Edit the profile, then add a reusable character subject and optional image generation nodes to the canvas.
+- **Three character sheet presets**: An editorial character book page, a game character dossier, and a semi-realistic four-view sheet, all designed to keep the face, hair, outfit, and proportions consistent. Generate standalone front, side, and back views or portraits, turnarounds, expressions, emotions, and material details. Text-only cards can generate one shared identity reference for the other views.
+- Character Studio produces reusable 2D references and can give them a 3D-rendered look.
+
 ## [1.0.0-rc.23] — 2026-11-16 (release candidate)
 
 "Workbench": as you asked, this time [BeefTV](https://github.com/glanderness/BeefTV) was **actually built and run on this machine** (source commit `9e825c1`, its Go backend and web front end), used feature by feature in a browser, and compared with this project (see section 6 of the [research report](./docs/00-research/07-beeftv.md)). Its licence is still source-available, so **only ideas were borrowed: no code, styles or assets were copied**. Using it side by side, the gaps were in everyday handling:

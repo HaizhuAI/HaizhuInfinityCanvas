@@ -28,7 +28,7 @@ process.stdout.write(`## 下载 / Downloads
 | 系统 / System | 文件 / File | 说明 / Notes |
 | --- | --- | --- |
 | Windows 10 / 11 | ${f('win-x64-setup.exe')} · ${f('win-x64-portable.exe')} | 安装版 / installer · 便携版 / portable；Windows on ARM 可运行 x64 版 |
-| macOS 12+ | ${f('mac-arm64.dmg')}（Apple 芯片 / Apple silicon）· ${f('mac-x64.dmg')}（Intel）| 也有 .zip；未公证：第一次右键 → 打开 / not notarized: right-click → Open the first time |
+| macOS 13+ | ${f('mac-arm64.dmg')}（Apple 芯片 / Apple silicon）· ${f('mac-x64.dmg')}（Intel）| 也有 .zip；未公证 / not notarized；如首次启动被阻止，见 [Apple 的打开说明](https://support.apple.com/zh-cn/102445) / [Apple's opening instructions](https://support.apple.com/en-us/102445) |
 | Linux | \`.AppImage\` · \`.deb\`（x64 / arm64）| AppImage：\`chmod +x\` 后运行 |
 | 服务器 / Server（Node.js 22.13+）| \`haizhu-infinity-canvas-${version}-server.tar.gz\` | 解压后 \`./start.sh\`，见包内 README |
 | Docker（x64 / arm64）| \`docker pull ${image}:${version}\` | 见仓库中的 \`docker-compose.yml\` |

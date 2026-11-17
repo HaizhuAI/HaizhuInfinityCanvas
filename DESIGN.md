@@ -1,0 +1,9 @@
+# Haizhu Infinity Canvas
+
+The canvas is a workbench for images and video. The working canvas, rails, and dialogs follow the [Graphite design system](docs/01-architecture/ADR-0005-graphite-design-system.md). The [studio layout ADR](docs/01-architecture/ADR-0003-studio-design-system.md) defines the rails, canvas, and inspector.
+
+- **Tokens:** `apps/web/src/styles.css` is the source of truth for both themes. `--canvas` and `--panel` set the work area, `--surface` and `--line-2` define controls and boundaries, and `--text` and `--muted` carry content and guidance. Reserve `--accent` for the primary action, focus, and run state. Use Geist and system fallbacks for text, Geist Mono for measurements and version information.
+- **Surfaces:** Prefer a flat surface, one-pixel rules, compact spacing, and 4/6/8 px corner radii. Image previews supply the color. Use the existing buttons, toast feedback, and generation confirmation. Both Electron and web render the same components.
+- **Character studio:** Give the identity and images one editing column and the deliverables a separate column. Stack them in a single scrollable dialog on narrow screens. Show the user the exact prompt they can edit, what serves as the identity anchor, and which work starts after confirmation. The studio is a staging area; once added, the character belongs to the project graph as an `@` subject and normal editable image nodes.
+- **Interaction:** Keep text and upload state until successful submission or explicit discard. Modal dialogs own focus and restore it when dismissed. Respect the system reduced motion setting. Existing pricing, project autosave, asset library, and node wiring remain canonical.
+- **Select menus:** The operating system owns popup layout and keyboard behavior for native model and option selectors.
