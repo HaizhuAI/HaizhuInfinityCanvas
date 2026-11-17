@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { Handle, Position, useReactFlow, type NodeProps } from '@xyflow/react'
 import { ArrowLeftRight, Ban, Contact, Film, Grid3x3, Images, ScrollText, Star, Tags, Check, CircleCheck, CircleExclamationPoint, Clock, Copy, Download, Expand, FileArchive, GripVertical, Image as ImageIcon, Info, LayoutGrid, Play, Plus, Scissors, StepForward, WandSparkles, Table2, TriangleExclamationPoint, Upload, Video, X } from 'lucide-react'
 import { DND_MIME, readDrag, startDrag } from './dnd'
@@ -77,16 +78,12 @@ export function FileCard({ v, hint }: { v: FileValue; hint?: string }) {
   )
 }
 
-function MediaView({ v, name, nodeId, onPick, canContinue }: { v: MediaValue; name?: string; nodeId?: string; onPick?: () => void; canContinue?: boolean }) {
+function MediaView({ v, name, nodeId, splitPreset, onPick, canContinue }: { v: MediaValue; name?: string; nodeId?: string; splitPreset?: CharacterSplitPresetId; onPick?: () => void; canContinue?: boolean }) {
   const caption = v.batch?.label
   const openLightbox = useStore((s) => s.openLightbox)
   const continueFrom = useStore((s) => s.continueFromLastFrame)
   const splitting = useStore((s) => s.splitting)
   const busy = useStore((s) => s.runId !== null)
-  const splitPreset = useStore((s) => {
-    const raw = nodeId ? s.nodes.find((n) => n.id === nodeId)?.data.params?.characterSplitPreset : undefined
-    return isCharacterSplitPreset(raw) ? raw : undefined
-  })
   const [splittingGrid, setSplittingGrid] = useState(false)
   const { hoverProps, videoProps } = useHoverPreview()
   const url = assetUrl(v.assetId)
@@ -293,7 +290,15 @@ function SubjectBody({ id, data }: { id: string; data: CanvasNodeData }) {
   const name = String(p.name ?? '')
   const kind = (String(p.kind ?? 'character')) as SubjectKind
   const images = (Array.isArray(p.images) ? p.images : []) as { assetId: string; mime: string }[]
-  const duplicate = useStore((s) => !!name && s.nodes.some((n) => n.id !== id && n.type === 'subject' && String(n.data.params?.name ?? '').trim() === name.trim() && s.nodes.indexOf(n) < s.nodes.findIndex((x) => x.id === id)))
+  const duplicate = useStore((s) => {
+    const trimmed = name.trim()
+    if (!trimmed) return false
+    for (const n of s.nodes) {
+      if (n.id === id) return false
+      if (n.type === 'subject' && String(n.data.params?.name ?? '').trim() === trimmed) return true
+    }
+    return false
+  })
   const ref = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [over, setOver] = useState(false)
@@ -406,33 +411,33 @@ function CostChip({ id, type, profileId, params }: { id: string; type: string; p
 }
 
 function ModelChip({ id, kind, profileId, label, defLabel }: { id: string; kind: NonNullable<(typeof NODE_TYPE_MAP)[string]['modelKind']>; profileId?: string; label?: string; defLabel: string }) {
-  const profiles = useStore((s) => s.profiles)
+  const options = useStore(useShallow((s) => s.profiles.filter((p) => p.kind === kind)))
+  const profileExists = useStore((s) => (profileId ? s.profiles.some((p) => p.id === profileId) : false))
+  const edition = useStore((s) => s.edition)
   const setNodeData = useStore((s) => s.setNodeData)
   const openSettings = useStore((s) => s.openSettings)
-  const profile = profileId ? profiles.find((p) => p.id === profileId) : undefined
-  const options = profiles.filter((p) => p.kind === kind)
   return (
     <>
-      <div className={`nmodel${profile ? '' : ' unbound'}`}>
+      <div className={`nmodel${profileExists ? '' : ' unbound'}`}>
         <select className="nodrag" value={profileId ?? ''} aria-label="模型档案"
           onChange={(e) => {
-            const p = profiles.find((x) => x.id === e.target.value)
-            const custom = label && label !== defLabel && !profiles.some((q) => q.name === label)
+            const p = options.find((x) => x.id === e.target.value)
+            const custom = label && label !== defLabel && !options.some((q) => q.name === label)
             setNodeData(id, { profileId: e.target.value || undefined, label: custom ? label : p?.name ?? defLabel })
           }}>
           <option value="">选择{KIND_LABEL[kind]}…</option>
           {options.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.model}</option>)}
         </select>
       </div>
-      {!!profileId && !profile && <div className="warn"><TriangleExclamationPoint aria-hidden="true" />绑定的模型档案已被删除</div>}
+      {!!profileId && !profileExists && <div className="warn"><TriangleExclamationPoint aria-hidden="true" />绑定的模型档案已被删除</div>}
       {!profileId && options.length === 0 && (
-        <div className="hint"><Info aria-hidden="true" /><span>还没有{KIND_LABEL[kind]}档案。<button className="link nodrag" onClick={() => openSettings({ addKind: kind })} data-testid="node-add-model">去添加</button></span></div>
+        <div className="hint"><Info aria-hidden="true" /><span>{edition === 'commercial' ? `平台暂未上架${KIND_LABEL[kind]}` : <>还没有{KIND_LABEL[kind]}档案。<button className="link nodrag" onClick={() => openSettings({ addKind: kind })} data-testid="node-add-model">去添加</button></>}</span></div>
       )}
     </>
   )
 }
 
-export function HzcNode({ id, type, data, selected }: NodeProps<CanvasNode>) {
+export const HzcNode = memo(function HzcNode({ id, type, data, selected }: NodeProps<CanvasNode>) {
   const def = NODE_TYPE_MAP[type ?? '']
   const runNodes = useStore((s) => s.runNodes)
   const expandStoryboard = useStore((s) => s.expandStoryboard)
@@ -498,7 +503,7 @@ export function HzcNode({ id, type, data, selected }: NodeProps<CanvasNode>) {
 
           {genKind && type !== 'export' && (media.length
             ? <div className={`mwrap${media.length > 1 ? ' nmedia multi' : ''}${isRunning ? ' regen' : ''}`}>
-                {media.map((v, i) => <MediaView key={i} v={v} name={data.label} nodeId={id} canContinue={type === 'video-gen' || type === 'export'}
+                {media.map((v, i) => <MediaView key={i} v={v} name={data.label} nodeId={id} splitPreset={isCharacterSplitPreset(params.characterSplitPreset) ? params.characterSplitPreset : undefined} canContinue={type === 'video-gen' || type === 'export'}
                   onPick={media.length > 1 && !isRunning && !batched ? () => void pickResult(id, i) : undefined} />)}
                 {isRunning && <div className="regen-overlay" data-testid="node-progress"><span className="orbit" style={{ '--s': '18px' } as React.CSSProperties} aria-hidden="true" />{runState?.progress ?? '重新生成中…'}</div>}
               </div>
@@ -566,4 +571,4 @@ export function HzcNode({ id, type, data, selected }: NodeProps<CanvasNode>) {
       )}
     </div>
   )
-}
+}, (prev, next) => prev.id === next.id && prev.type === next.type && prev.data === next.data && prev.selected === next.selected)

@@ -1,8 +1,24 @@
-import type { Estimate, ModelProfileInput, ModelProfilePublic, NodeOutputs, NodeVersion, OptimizeLang, ProjectGraph, ResultTag, RunEvent } from '@hzc/core'
+import type {
+  AdapterId,
+  AssetPackDetail,
+  AssetPackSummary,
+  Estimate,
+  ModelKind,
+  ModelProfileInput,
+  ModelProfilePublic,
+  NodeOutputs,
+  NodeVersion,
+  OptimizeLang,
+  ProjectGraph,
+  ResultTag,
+  RunEvent,
+  ServerEdition,
+  SubjectImage,
+} from '@hzc/core'
 
 export type SkillKind = 'director' | 'image-reverse' | 'prompt'
 export interface SkillMeta {
-  name: string; description: string; source: 'builtin' | 'user'; label: string; metadata: Record<string, string>
+  name: string; description: string; source: 'builtin' | 'platform' | 'user'; label: string; metadata: Record<string, string>
   /** frontmatter license, or recognised from the skill's LICENSE file */
   license?: string
   /** what the canvas uses it for */
@@ -29,7 +45,7 @@ export interface AssistantRequest {
 
 export interface BackupInfo { name: string; size: number; createdAt: string }
 export interface SystemInfo {
-  version: string; node?: string; platform?: string; maxParallel?: number
+  version: string; edition?: ServerEdition; node?: string; platform?: string; maxParallel?: number
   ffmpeg: { ok: boolean; version?: string; h264: boolean; aac: boolean; error?: string }
   /** multi-user deployment (sign-in accounts) */
   accounts?: boolean
@@ -39,6 +55,48 @@ export interface SystemInfo {
   backups?: { count: number; latest?: string; keep: number; everyHours: number }
   /** the database was damaged at startup: what was restored */
   recovery?: { at: string; problem: string; restoredFrom?: string; keptAs?: string }
+  /** commercial edition wallet & agent policy */
+  billing?: { balance: number; totalRecharged: number; totalSpent: number; allowAgentAccess: boolean }
+}
+
+export interface WorkbenchItem {
+  id: string
+  kind: 'image' | 'video'
+  mode: 'text' | 'refs' | 'first-last'
+  status: 'running' | 'done' | 'error' | 'cancelled'
+  prompt: string
+  negativePrompt?: string
+  profileId?: string
+  profileName?: string
+  params: Record<string, unknown>
+  refs: {
+    firstFrame?: { assetId: string; mime: string; name?: string }
+    lastFrame?: { assetId: string; mime: string; name?: string }
+    references?: { assetId: string; mime: string; name?: string }[]
+  }
+  outputs: { assetId: string; mime: string }[]
+  error?: string
+  cost?: { amount: number; currency: string } | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreditLedgerEntry {
+  id: string
+  userId: string
+  delta: number
+  balanceAfter: number
+  kind: 'signup_bonus' | 'admin_adjust' | 'redeem_code' | 'run_hold' | 'run_refund' | 'payment_webhook'
+  refId?: string
+  note?: string
+  createdAt: string
+}
+
+export interface WalletInfo {
+  balance: number
+  totalRecharged: number
+  totalSpent: number
+  ledger: CreditLedgerEntry[]
 }
 
 /** a kept state of a canvas (rc.21 版本记录) */
@@ -62,11 +120,6 @@ export class ApiError extends Error {
 /** this page, so changes it saved itself are not merged back in when they are announced */
 export const CLIENT_ID = (() => { try { return crypto.randomUUID() } catch { return `c${Date.now().toString(36)}${Math.random().toString(36).slice(2)}` } })()
 
-/**
- * Accounts mode: an API answer of 401 { login: true } means there is no signed-in user. While the app
- * is starting that's a visitor, who goes to the front page; later it's an expired session, and the
- * person signs in again and comes back here.
- */
 let booted = false
 let leaving = false
 export function markBooted() { booted = true }
@@ -111,6 +164,17 @@ export function assetUrl(id: string) {
   return `/api/assets/${encodeURIComponent(id)}${t ? `?t=${encodeURIComponent(t)}` : ''}`
 }
 
+export function packFileUrl(packId: string, relFile: string) {
+  const clean = relFile.replace(/^files\//, '')
+  const t = getToken()
+  return `/api/packs/${encodeURIComponent(packId)}/files/${encodeURIComponent(clean)}${t ? `?t=${encodeURIComponent(t)}` : ''}`
+}
+
+export function packExportUrl(packId: string) {
+  const t = getToken()
+  return `/api/packs/${encodeURIComponent(packId)}/export${t ? `?t=${encodeURIComponent(t)}` : ''}`
+}
+
 /** Download link for a project bundle (.hzc); a plain link lets the browser stream it to disk. */
 export function bundleUrl(projectId: string) {
   const t = getToken()
@@ -138,12 +202,10 @@ export function resultsZipUrl(projectId: string, nodeIds: string[], tags?: strin
 export interface AgentAccessState {
   mode: 'local' | 'account'
   enabled: boolean
-  /** local: always while enabled; account: only right after a new key was made */
   token?: string
   localFiles?: boolean
   createdAt?: string
   lastUsed?: string
-  /** the desktop app: how an MCP client starts the bridge */
   desktop?: { exe: string; bridge: string; kind: string }
 }
 
@@ -167,6 +229,47 @@ async function importBundle(file: File): Promise<BundleImport> {
     throw new Error(msg)
   }
   return res.json()
+}
+
+async function importPackFile(file: File): Promise<AssetPackDetail> {
+  const isJson = file.name.toLowerCase().endsWith('.json') || file.type === 'application/json'
+  const res = await fetch('/api/packs/import', {
+    method: 'POST',
+    headers: { 'content-type': isJson ? 'application/json' : 'application/zip', ...authHeaders() },
+    body: file,
+  })
+  if (!res.ok) {
+    let msg = res.statusText
+    try { msg = ((await res.json()) as { error?: string }).error ?? msg } catch { /* ignore */ }
+    throw new Error(msg)
+  }
+  return res.json()
+}
+
+async function exportWorkspacePack(input: {
+  name: string
+  description?: string
+  author?: string
+  license?: string
+  tags?: string[]
+  projectId?: string
+  subjectNodeIds?: string[]
+  assetIds?: string[]
+  promptIds?: string[]
+}): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch('/api/packs/export', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...authHeaders() },
+    body: JSON.stringify(input),
+  })
+  if (!res.ok) {
+    let msg = res.statusText
+    try { msg = ((await res.json()) as { error?: string }).error ?? msg } catch { /* ignore */ }
+    throw new Error(msg)
+  }
+  const rawName = res.headers.get('x-hzc-pack-filename')
+  const filename = rawName ? decodeURIComponent(rawName) : `${input.name || 'pack'}.hzpack`
+  return { blob: await res.blob(), filename }
 }
 
 /** the SKILL.md that teaches an agent to use the canvas tools (rc.20) */
@@ -202,13 +305,10 @@ async function uploadAsset(file: File): Promise<{ id: string; mime: string; size
   return res.json()
 }
 
-/** Reads the run's Server-Sent Events with fetch (EventSource cannot send the token header). */
 async function streamRun(runId: string, onEvent: (e: RunEvent) => void, signal?: AbortSignal) {
   return readSse(`/api/runs/${encodeURIComponent(runId)}/events`, onEvent, signal)
 }
 
-/** what changes in this workspace (an agent editing or running a canvas); ends when the connection drops */
-/** what an agent just changed on a canvas (rc.23) */
 export interface AgentChange { id: string; client: string; summary: string; nodeIds: string[] }
 
 export type ChangeEvent =
@@ -216,6 +316,8 @@ export type ChangeEvent =
   | { kind: 'run'; projectId: string; runId: string; source?: string }
   | { kind: 'outputs'; projectId: string; nodeIds: string[] }
   | { kind: 'projects' }
+  | { kind: 'workbench'; itemId: string }
+  | { kind: 'packs' }
 async function streamChanges(onEvent: (e: ChangeEvent) => void, signal?: AbortSignal) {
   return readSse('/api/events', onEvent, signal)
 }
@@ -241,7 +343,7 @@ async function readSse<T>(url: string, onEvent: (e: T) => void, signal?: AbortSi
 }
 
 export const api = {
-  health: () => req<{ ok: boolean; version: string; accounts?: boolean }>('GET', '/api/health'),
+  health: () => req<{ ok: boolean; version: string; edition?: ServerEdition; accounts?: boolean }>('GET', '/api/health'),
   deleteAsset: (id: string) => req<void>('DELETE', `/api/assets/${encodeURIComponent(id)}`),
   listProfiles: () => req<ModelProfilePublic[]>('GET', '/api/profiles'),
   createProfile: (p: ModelProfileInput) => req<ModelProfilePublic>('POST', '/api/profiles', p),
@@ -305,13 +407,59 @@ export const api = {
     req<{ rev: string; restored: number; kept: number; client: string }>('POST', `/api/projects/${projectId}/agent-changes/${encodeURIComponent(changeId)}/undo`),
   listVersions: (projectId: string, nodeId: string) => req<NodeVersion[]>('GET', `/api/projects/${projectId}/nodes/${encodeURIComponent(nodeId)}/versions`),
   useVersion: (projectId: string, nodeId: string, seq: number) => req<{ outputs: NodeOutputs; finishedAt: string; versions: number }>('POST', `/api/projects/${projectId}/nodes/${encodeURIComponent(nodeId)}/versions/${seq}/use`),
+
+  // ---- asset packs (.hzpack)
+  listPacks: () => req<{ packs: AssetPackSummary[]; canManage: boolean }>('GET', '/api/packs'),
+  getPack: (id: string) => req<AssetPackDetail>('GET', `/api/packs/${encodeURIComponent(id)}`),
+  importPackFile,
+  exportWorkspacePack,
+  installPack: (id: string, body: { projectId?: string; itemKind?: 'all' | 'subject' | 'asset' | 'prompt'; itemId?: string; at?: { x: number; y: number } } = {}) =>
+    req<{
+      packId: string
+      installedAssets: { assetId: string; mime: string; name: string }[]
+      installedPrompts: number
+      addedNodeIds: string[]
+      subject?: { name: string; handle?: string; kind: string; description: string; images: SubjectImage[] }
+      promptText?: string
+      rev?: string
+    }>('POST', `/api/packs/${encodeURIComponent(id)}/install`, body),
+  deletePack: (id: string) => req<void>('DELETE', `/api/packs/${encodeURIComponent(id)}`),
+
+  // ---- standalone image / video creation workbenches
+  listWorkbenchItems: (kind?: 'image' | 'video', limit = 60) =>
+    req<{ items: WorkbenchItem[] }>('GET', `/api/workbench/items?limit=${limit}${kind ? `&kind=${kind}` : ''}`),
+  getWorkbenchItem: (id: string) => req<WorkbenchItem>('GET', `/api/workbench/items/${encodeURIComponent(id)}`),
+  generateWorkbench: (body: {
+    kind: 'image' | 'video'
+    mode?: 'text' | 'refs' | 'first-last'
+    profileId: string
+    prompt: string
+    negativePrompt?: string
+    params?: Record<string, unknown>
+    firstFrameAssetId?: string
+    lastFrameAssetId?: string
+    referenceAssetIds?: string[]
+    projectId?: string
+  }) => req<{ item: WorkbenchItem }>('POST', '/api/workbench/generate', body),
+  cancelWorkbenchItem: (id: string) => req<{ ok: boolean }>('POST', `/api/workbench/items/${encodeURIComponent(id)}/cancel`),
+  deleteWorkbenchItem: (id: string) => req<void>('DELETE', `/api/workbench/items/${encodeURIComponent(id)}`),
+  workbenchToCanvas: (id: string, body: { projectId?: string; newProjectName?: string; at?: { x: number; y: number } } = {}) =>
+    req<{ projectId: string; projectName: string; rev: string; generatorNodeId: string; outputNodeIds: string[]; addedNodeIds: string[] }>(
+      'POST',
+      `/api/workbench/items/${encodeURIComponent(id)}/to-canvas`,
+      body,
+    ),
+
+  // ---- commercial edition wallet & redeem codes
+  wallet: () => req<WalletInfo>('GET', '/api/billing/wallet'),
+  redeemCode: (code: string) => req<{ creditsAdded: number; balance: number }>('POST', '/api/billing/redeem', { code }),
 }
 
 // ---- accounts (multi-user deployments)
-export interface Me { email: string; createdAt: string; isAdmin?: boolean }
+export interface Me { id?: string; email: string; createdAt: string; isAdmin?: boolean; credits?: number; edition?: ServerEdition }
 export type SignupMode = 'open' | 'invite' | 'closed'
 export interface AuthConfig { accounts: boolean; signup: boolean; signupMode?: SignupMode; passwordReset?: boolean; passwordMin: number }
-/** sign-in calls report their own errors (a 401 here is "wrong password", not "go sign in") */
+
 async function authReq<T>(method: string, url: string, body?: unknown): Promise<T> {
   let res: Response
   try {
@@ -339,10 +487,61 @@ export const auth = {
   deleteAccount: (password: string) => authReq<void>('POST', '/api/auth/delete-account', { password }),
 }
 
-// ---- admin console (accounts mode, admins only)
+// ---- admin console (open accounts mode + commercial enterprise mode)
 export interface AdminOverview { users: number; admins: number; disabled: number; active7d: number; signups7d: number; bytes: number; runs: number; signupMode: SignupMode; defaultQuotaMb?: number; openWorkspaces: number }
+export interface CommercialAdminOverview extends AdminOverview {
+  edition: 'commercial'
+  models: number
+  enabledModels: number
+  activeRedeemCodes: number
+  totalBalanceCredits: number
+  totalRechargedCredits: number
+  totalSpentCredits: number
+  signupBonusCredits: number
+  allowAgentAccess: boolean
+  presetPacks: number
+  presetSkills: number
+  paymentWebhookConfigured: boolean
+}
+export interface PlatformModelAdmin {
+  id: string
+  name: string
+  kind: ModelKind
+  adapter: AdapterId
+  endpoint: string
+  model: string
+  defaults: Record<string, unknown>
+  creditCost: number
+  enabled: boolean
+  hasKey: boolean
+  createdAt: string
+  updatedAt: string
+}
+export interface RedeemCodeItem {
+  id: string
+  label: string
+  credits: number
+  maxUses: number
+  uses: number
+  note?: string
+  createdAt: string
+  expiresAt: string
+  revoked: boolean
+  active: boolean
+}
 export interface AdminUser { id: string; email: string; createdAt: string; lastLogin?: string; disabled: boolean; isAdmin: boolean; quotaMb: number | null; effectiveQuotaMb: number | null; usage: { bytes: number; runs: number; lastRun?: string } }
 export interface AdminInvite { id: string; label: string; note?: string; createdAt: string; expiresAt: string; maxUses: number; uses: number; revoked: boolean; active: boolean }
+
+async function adminUploadBinary<T>(url: string, file: File | Blob, contentType: string): Promise<T> {
+  const res = await fetch(url, { method: 'POST', headers: { 'content-type': contentType }, body: file })
+  if (!res.ok) {
+    let msg = res.statusText
+    try { msg = ((await res.json()) as { error?: string }).error ?? msg } catch { /* ignore */ }
+    throw new ApiError(msg, res.status)
+  }
+  return res.json() as Promise<T>
+}
+
 export const admin = {
   overview: () => authReq<AdminOverview>('GET', '/api/admin/overview'),
   users: (q = '', offset = 0) => authReq<{ users: AdminUser[]; total: number }>('GET', `/api/admin/users?q=${encodeURIComponent(q)}&offset=${offset}&limit=100`),
@@ -355,4 +554,36 @@ export const admin = {
   createInvite: (o: { maxUses: number; days: number; note?: string }) => authReq<{ invite: AdminInvite; code: string; link: string }>('POST', '/api/admin/invites', o),
   revokeInvite: (id: string) => authReq<void>('DELETE', `/api/admin/invites/${id}`),
   setSignupMode: (signupMode: SignupMode) => authReq<{ signupMode: SignupMode }>('PUT', '/api/admin/settings', { signupMode }),
+
+  // Commercial enterprise admin endpoints
+  commercialOverview: () => authReq<CommercialAdminOverview>('GET', '/api/admin/commercial/overview'),
+  setCommercialSettings: (b: { signupBonusCredits?: number; allowAgentAccess?: boolean }) =>
+    authReq<{ signupBonusCredits: number; allowAgentAccess: boolean }>('PUT', '/api/admin/commercial/settings', b),
+  models: () => authReq<{ models: PlatformModelAdmin[] }>('GET', '/api/admin/models'),
+  createModel: (b: Record<string, unknown>) => authReq<PlatformModelAdmin>('POST', '/api/admin/models', b),
+  importModels: (models: unknown[]) => authReq<{ imported: number; models: PlatformModelAdmin[] }>('POST', '/api/admin/models/import', { models }),
+  updateModel: (id: string, b: Record<string, unknown>) => authReq<PlatformModelAdmin>('PUT', `/api/admin/models/${encodeURIComponent(id)}`, b),
+  testModel: (b: { adapter: string; endpoint: string; apiKey?: string; modelId?: string }) => authReq<ConnTest>('POST', '/api/admin/models/test', b),
+  deleteModel: (id: string) => authReq<void>('DELETE', `/api/admin/models/${encodeURIComponent(id)}`),
+  wallets: (userIds: string[]) => authReq<{ balances: Record<string, number> }>('GET', `/api/admin/wallets?userIds=${encodeURIComponent(userIds.join(','))}`),
+  userWallet: (id: string) => authReq<WalletInfo>('GET', `/api/admin/users/${encodeURIComponent(id)}/wallet`),
+  adjustUserCredits: (id: string, delta: number, note?: string) => authReq<{ balance: number; entry: CreditLedgerEntry }>('POST', `/api/admin/users/${encodeURIComponent(id)}/credits`, { delta, note }),
+  redeemCodes: () => authReq<{ codes: RedeemCodeItem[] }>('GET', '/api/admin/redeem-codes'),
+  createRedeemCodes: (b: { count?: number; credits: number; maxUses?: number; days?: number; note?: string }) =>
+    authReq<{ codes: string[]; items: RedeemCodeItem[] }>('POST', '/api/admin/redeem-codes', b),
+  revokeRedeemCode: (id: string) => authReq<void>('DELETE', `/api/admin/redeem-codes/${encodeURIComponent(id)}`),
+  packs: () => authReq<{ packs: AssetPackSummary[] }>('GET', '/api/admin/packs'),
+  uploadPack: (file: File) =>
+    adminUploadBinary<AssetPackDetail>(
+      '/api/admin/packs',
+      file,
+      file.name.toLowerCase().endsWith('.json') ? 'application/json' : 'application/zip',
+    ),
+  deletePack: (id: string) => authReq<void>('DELETE', `/api/admin/packs/${encodeURIComponent(id)}`),
+  skills: () => authReq<{ skills: SkillMeta[] }>('GET', '/api/admin/skills'),
+  importSkill: (content: string, kind?: SkillKind) => authReq<SkillMeta>('POST', '/api/admin/skills', { content, kind }),
+  importSkillUrl: (url: string, kind?: SkillKind) => authReq<SkillMeta>('POST', '/api/admin/skills/import-url', { url, kind }),
+  importSkillZip: (file: Blob, kind?: SkillKind) => adminUploadBinary<SkillMeta>(`/api/admin/skills/import-zip${kind ? `?kind=${kind}` : ''}`, file, 'application/zip'),
+  setSkillKind: (name: string, kind: SkillKind) => authReq<SkillMeta>('PUT', `/api/admin/skills/${encodeURIComponent(name)}/kind`, { kind }),
+  deleteSkill: (name: string) => authReq<void>('DELETE', `/api/admin/skills/${encodeURIComponent(name)}`),
 }

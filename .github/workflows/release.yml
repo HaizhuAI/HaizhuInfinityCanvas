@@ -187,10 +187,10 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile --filter @hzc/core --filter @hzc/server --filter @hzc/web
+      - run: pnpm install --frozen-lockfile --filter @hzc/core --filter @hzc/server --filter @hzc/server-commercial --filter @hzc/web
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-      - run: pnpm --filter @hzc/core build && pnpm --filter @hzc/web build && pnpm --filter @hzc/server build
+      - run: pnpm --filter @hzc/core build && pnpm --filter @hzc/web build && pnpm --filter @hzc/server build && pnpm --filter @hzc/server-commercial build
       - name: Package
         run: |
           VER=$(node -p "require('./package.json').version")

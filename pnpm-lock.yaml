@@ -63,6 +63,46 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.5)(vite@6.4.5(@types/node@22.20.5)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
+  apps/server-commercial:
+    dependencies:
+      '@fastify/static':
+        specifier: ^10.1.10
+        version: 10.1.10
+      '@hzc/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@hzc/server':
+        specifier: workspace:*
+        version: link:../server
+      fastify:
+        specifier: ^5.0.0
+        version: 5.12.8
+      nodemailer:
+        specifier: ^10.5.0
+        version: 10.5.0
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.5
+      '@types/nodemailer':
+        specifier: ^8.0.2
+        version: 8.0.2
+      tsup:
+        specifier: ^8.0.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.32)(tsx@4.23.15)(typescript@5.9.3)(yaml@2.9.1)
+      tsx:
+        specifier: ^4.19.0
+        version: 4.23.15
+      typescript:
+        specifier: ^5.6.0
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.5)(vite@6.4.5(@types/node@22.20.5)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
   apps/web:
     dependencies:
       '@fontsource-variable/geist':

@@ -1,15 +1,12 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Background, BackgroundVariant, MiniMap, ReactFlow, SelectionMode, ReactFlowProvider, useReactFlow, useStore as useFlowStore, type Edge, type NodeMouseHandler, type OnConnectEnd, type OnNodeDrag } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { ArrowRight, Bot, Check, ChevronDown, Crosshair, Undo2, Download, FileUp, CircleStop, CloudCheck, History, Info, LoaderCircle, MessagesSquare, Package, PanelRightOpen, Play, Plus, TriangleExclamationPoint, Keyboard, LayoutGrid, Moon, Sun, X } from 'lucide-react'
+import { ArrowRight, Bot, Check, ChevronDown, Coins, Crosshair, Undo2, Download, Film, FileUp, CircleStop, CloudCheck, History, Image as ImageIcon, Info, LoaderCircle, MessagesSquare, Package, PanelRightOpen, Play, Plus, Sparkles, TriangleExclamationPoint, Keyboard, LayoutGrid, Moon, Sun, X } from 'lucide-react'
 import { MAX_DOCUMENT_BYTES, NODE_TYPE_MAP, buildCharacterCanvas, characterHandle, decodeText, findFreeSpot, documentKind, documentTitle, groupMembers, isGroup, normalizeDocumentText, subjectOf, subjectsOf } from '@hzc/core'
 import { HzcNode, RUNNABLE } from './CanvasNode'
 import { Composer } from './Composer'
-import { StoryboardTable } from './StoryboardTable'
-import { Timeline } from './Timeline'
 import { GroupNode } from './Group'
 import { FloatingToolbar, Lightbox, Rail, SelectionBar } from './Chrome'
-import { ImageTools } from './ImageTools'
 import { CanvasHelpers, ContextMenu, PreflightDialog, ShortcutsSheet, ToastView, useEscape, type CtxMenu } from './Overlays'
 import { copySelection, duplicateSelection, leaveCopies, paste } from './clipboard'
 import { initHistory, redo, undo } from './history'
@@ -18,13 +15,9 @@ import { DND_MIME, readDrag } from './dnd'
 import { CATEGORY_COLOR, Mark, NODE_ICON, PORT_COLOR } from './icons'
 import { Inspector } from './Inspector'
 import { Assistant } from './Assistant'
-import { CompareSetup, CompareView } from './Compare'
-import { Projects } from './Projects'
-import { CanvasHistory } from './CanvasHistory'
-import { Review } from './Review'
 import { Assets, Library, PromptLibrary } from './LeftPanel'
+import { AssetPacksPanel } from './AssetPacksPanel'
 import { enterMenu, enterOverlay } from './motion'
-import { Settings } from './Settings'
 import { TEMPLATES } from './templates'
 import { inspectorPref, setInspectorPref, resolvedTheme, setThemePref } from './theme'
 import { useAddNode } from './useAddNode'
@@ -34,10 +27,21 @@ import { useShallow } from 'zustand/react/shallow'
 import { api, bundleUrl } from './api'
 import type { ProjectGraph } from '@hzc/core'
 import type { CharacterStudioExistingSubject, CharacterStudioSubmission } from './CharacterStudio'
+import './workbench.css'
 
 const CharacterStudio = lazy(() => import('./CharacterStudio').then(({ CharacterStudio }) => ({ default: CharacterStudio })))
+const Settings = lazy(() => import('./Settings').then(({ Settings }) => ({ default: Settings })))
+const CreationWorkbench = lazy(() => import('./CreationWorkbench').then(({ CreationWorkbench }) => ({ default: CreationWorkbench })))
+const WalletModal = lazy(() => import('./WalletModal').then(({ WalletModal }) => ({ default: WalletModal })))
+const StoryboardTable = lazy(() => import('./StoryboardTable').then(({ StoryboardTable }) => ({ default: StoryboardTable })))
+const Timeline = lazy(() => import('./Timeline').then(({ Timeline }) => ({ default: Timeline })))
+const ImageTools = lazy(() => import('./ImageTools').then(({ ImageTools }) => ({ default: ImageTools })))
+import { CompareSetup, CompareView } from './Compare'
+const Projects = lazy(() => import('./Projects').then(({ Projects }) => ({ default: Projects })))
+const CanvasHistory = lazy(() => import('./CanvasHistory').then(({ CanvasHistory }) => ({ default: CanvasHistory })))
+const Review = lazy(() => import('./Review').then(({ Review }) => ({ default: Review })))
 
-export const APP_VERSION = 'v1.0.0-rc.26'
+export const APP_VERSION = 'v1.0.0-rc.27'
 
 const nodeTypes = {
   ...Object.fromEntries(
@@ -325,12 +329,14 @@ function EmptyState() {
   const openSettings = useStore((s) => s.openSettings)
   const openPalette = useStore((s) => s.openPalette)
   const hasProfiles = useStore((s) => s.profiles.length > 0)
+  const edition = useStore((s) => s.edition)
+  const setSurface = useStore((s) => s.setSurface)
   const { addTemplate } = useAddNode()
   return (
     <div className="canvas-empty">
       <div className="empty-card">
         <h2>从模板开始一条流程</h2>
-        <p>每个模板是一组连好的节点，选上你接入的模型就能运行。也可以从左侧拖入单个节点。</p>
+        <p>每个模板是一组连好的节点，选上你接入的模型就能运行。也可以从左侧拖入单个节点，或切换到独立生图 / 视频工作台快速创作。</p>
         <div className="tpl-grid">
           {TEMPLATES.filter((t) => t.featured).map((t) => (
             <button key={t.id} className="tpl" onClick={() => addTemplate(t.graph())} data-testid={`template-${t.id}`}>
@@ -352,8 +358,9 @@ function EmptyState() {
           ))}
         </div>
         <div className="empty-actions">
-          {!hasProfiles && <button className="btn primary" onClick={() => openSettings({ addKind: 'llm' })} data-testid="empty-add-model"><Plus />接入第一个模型</button>}
+          {!hasProfiles && edition === 'open' && <button className="btn primary" onClick={() => openSettings({ addKind: 'llm' })} data-testid="empty-add-model"><Plus />接入第一个模型</button>}
           <button className="btn" onClick={() => openPalette()}><LayoutGrid />浏览全部节点 <kbd>/</kbd></button>
+          <button className="btn ghost" onClick={() => setSurface('image')}><Sparkles />去生图工作台</button>
           <span>或从左侧拖入 · 双击空白处添加</span>
         </div>
       </div>
@@ -460,11 +467,26 @@ function Canvas() {
     requestAnimationFrame(() => { moveMembers(dragged); groupDrag.current = null; useStore.setState({ saveState: 'dirty' }) })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // colour each edge by its source port's data type; animate it while its target runs. Unchanged edges
-  // keep their object, so editing one node doesn't make React Flow redraw every wire.
+  // colour each edge by its source port's data type; animate it while its target runs.
+  // Depend on `nodeTypesKey` rather than `nodes`, so dragging nodes or typing prompts never recomputes edges.
+  const nodeTypesCache = useRef<{ nodes: CanvasNode[]; key: string }>({ nodes: [], key: '' })
+  const nodeTypesKey = useStore((st) => {
+    const prev = nodeTypesCache.current
+    if (prev.nodes === st.nodes) return prev.key
+    if (prev.nodes.length === st.nodes.length) {
+      let same = true
+      for (let i = 0; i < st.nodes.length; i++) {
+        if (prev.nodes[i]!.id !== st.nodes[i]!.id || prev.nodes[i]!.type !== st.nodes[i]!.type) { same = false; break }
+      }
+      if (same) { prev.nodes = st.nodes; return prev.key }
+    }
+    const key = st.nodes.map((n) => `${n.id}:${n.type ?? ''}`).join('|')
+    nodeTypesCache.current = { nodes: st.nodes, key }
+    return key
+  })
   const edgeCache = useRef(new Map<string, StyledEdge>())
   const edges = useMemo<Edge[]>(() => {
-    const types = new Map(nodes.map((n) => [n.id, n.type ?? '']))
+    const types = new Map(nodeTypesKey ? nodeTypesKey.split('|').map((pair) => { const idx = pair.indexOf(':'); return [pair.slice(0, idx), pair.slice(idx + 1)] as const }) : [])
     const live = new Set(running ? running.split(',') : [])
     const next = new Map<string, StyledEdge>()
     const out = rawEdges.map((e) => {
@@ -480,7 +502,7 @@ function Canvas() {
     })
     edgeCache.current = next
     return out
-  }, [rawEdges, nodes, running])
+  }, [rawEdges, nodeTypesKey, running])
 
   return (
     <div className={`canvas${far ? ' far' : ''} tool-${tool}`} onDrop={onDrop} onDragOver={(e) => { if (e.dataTransfer.types.includes(DND_MIME) || e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } }}
@@ -495,7 +517,7 @@ function Canvas() {
         onConnectEnd={onConnectEnd} onNodeContextMenu={onNodeContextMenu} onPaneContextMenu={onPaneContextMenu}
          onNodeDragStart={onNodeDragStart} onNodeDrag={onNodeDrag} onNodeDragStop={onNodeDragStop}
         fitView={fitOnOpen} fitViewOptions={FIT_ON_OPEN}
-        zoomOnDoubleClick={false} onlyRenderVisibleElements={nodes.length > 60}
+        zoomOnDoubleClick={false} onlyRenderVisibleElements={nodes.length > 24}
         snapToGrid={snap} snapGrid={SNAP_GRID} panOnDrag={tool === 'select' ? PAN_BUTTONS_SELECT : PAN_BUTTONS}
         selectionOnDrag={tool === 'select'} selectionMode={tool === 'select' ? SelectionMode.Partial : SelectionMode.Full}
         deleteKeyCode={DELETE_KEYS} minZoom={0.1} maxZoom={2}
@@ -503,7 +525,7 @@ function Canvas() {
         colorMode="system" proOptions={PRO_OPTIONS}
       >
         {/* grid — after Uiverse.io "curvy-earwig" by adamgiebl (MIT): fine lines, a stronger line every 5 cells */}
-        {grid === 'lines' && <Background id="minor" variant={BackgroundVariant.Lines} gap={24} lineWidth={1} color="var(--dot)" />}
+        {!far && grid === 'lines' && <Background id="minor" variant={BackgroundVariant.Lines} gap={24} lineWidth={1} color="var(--dot)" />}
         {grid === 'lines' && <Background id="major" variant={BackgroundVariant.Lines} gap={120} lineWidth={1} color="var(--grid-major)" />}
         {grid === 'dots' && <Background id="dots" variant={BackgroundVariant.Dots} gap={24} size={1.6} color="var(--grid-dot)" />}
         <SelectionBar />
@@ -544,7 +566,11 @@ function ProjectWorkspace({ inspector, setInspector }: { inspector: boolean; set
       <div className="workspace" style={{ gridTemplateColumns: `52px ${leftPanel ? 'auto' : '0'} 1fr ${inspector ? 'auto' : '0'}` }}>
         <Rail />
         <div style={{ display: 'contents' }}>
-          {leftPanel && <aside className="lpanel" aria-label={leftPanel === 'assets' ? '素材库' : leftPanel === 'prompts' ? '提示词库' : '组件库'}>{leftPanel === 'assets' ? <Assets /> : leftPanel === 'prompts' ? <PromptLibrary /> : <Library />}</aside>}
+          {leftPanel && (
+            <aside className="lpanel" aria-label={leftPanel === 'assets' ? '素材库' : leftPanel === 'prompts' ? '提示词库' : leftPanel === 'packs' ? '素材包' : '组件库'}>
+              {leftPanel === 'assets' ? <Assets /> : leftPanel === 'prompts' ? <PromptLibrary /> : leftPanel === 'packs' ? <AssetPacksPanel /> : <Library />}
+            </aside>
+          )}
           {!leftPanel && <span />}
         </div>
         <Canvas />
@@ -663,12 +689,59 @@ function useAutosave() {
   }, [])
 }
 
-export function App() {
+function SurfaceSwitcher() {
+  const surface = useStore((s) => s.surface)
+  const setSurface = useStore((s) => s.setSurface)
+  return (
+    <div className="surface-tabs" role="tablist" aria-label="创作模式切换" data-testid="surface-tabs">
+      <button type="button" role="tab" aria-selected={surface === 'canvas'} className={`surface-tab${surface === 'canvas' ? ' on' : ''}`} onClick={() => setSurface('canvas')} data-testid="surface-canvas">
+        <LayoutGrid size={13} />无限画布
+      </button>
+      <button type="button" role="tab" aria-selected={surface === 'image'} className={`surface-tab${surface === 'image' ? ' on' : ''}`} onClick={() => setSurface('image')} data-testid="surface-image">
+        <ImageIcon size={13} />生图工作台
+      </button>
+      <button type="button" role="tab" aria-selected={surface === 'video'} className={`surface-tab${surface === 'video' ? ' on' : ''}`} onClick={() => setSurface('video')} data-testid="surface-video">
+        <Film size={13} />视频工作台
+      </button>
+    </div>
+  )
+}
+
+function LazyModals() {
   const settingsOpen = useStore((st) => st.settingsOpen)
+  const walletOpen = useStore((st) => st.walletOpen)
+  const projectsOpen = useStore((st) => st.projectsOpen)
+  const historyOpen = useStore((st) => st.historyOpen)
+  const imageTools = useStore((st) => !!st.imageTools)
+  const compareSetup = useStore((st) => !!st.compareSetup)
+  const compareView = useStore((st) => !!st.compareView)
+  const storyboardEdit = useStore((st) => !!st.storyboardEdit)
+  const timelineEdit = useStore((st) => !!st.timelineEdit)
+  const reviewNode = useStore((st) => !!st.reviewNode)
+  return (
+    <Suspense fallback={null}>
+      {settingsOpen && <Settings />}
+      {walletOpen && <WalletModal />}
+      {projectsOpen && <Projects />}
+      {historyOpen && <CanvasHistory />}
+      {imageTools && <ImageTools />}
+      {compareSetup && <CompareSetup />}
+      {compareView && <CompareView />}
+      {storyboardEdit && <StoryboardTable />}
+      {timelineEdit && <Timeline />}
+      {reviewNode && <Review />}
+    </Suspense>
+  )
+}
+
+export function App() {
   const runId = useStore((st) => st.runId)
   const hasNodes = useStore((st) => st.nodes.length > 0)
   const rightTab = useStore((st) => st.rightTab)
   const account = useStore((st) => st.account)
+  const surface = useStore((st) => st.surface)
+  const edition = useStore((st) => st.edition)
+  const creditBalance = useStore((st) => st.creditBalance)
   const s = useStore.getState() // actions only
   const [inspector, setInspectorState] = useState(inspectorPref())
   const setInspector = (v: boolean) => { setInspectorState(v); setInspectorPref(v) }
@@ -688,6 +761,7 @@ export function App() {
     let pasteSeen = false
     const onKey = (e: KeyboardEvent) => {
       const st = useStore.getState()
+      if (st.surface !== 'canvas') return
       const editing = !!(e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')
       if (st.characterStudio) return
       const overlay = st.settingsOpen || st.palette.open || !!st.pendingRun || !!st.pendingCheck || st.shortcutsOpen || !!st.lightbox || st.projectsOpen || st.historyOpen || !!st.compareSetup || !!st.compareView || !!st.storyboardEdit || !!st.timelineEdit || !!st.reviewNode
@@ -764,43 +838,53 @@ export function App() {
     <>
       <div className="app">
         <header className="topbar">
-          <div className="tb-left">
+          <div className="tb-left" style={{ gap: 12 }}>
             <div className="brand">
               <span className="logo" aria-hidden="true"><Mark /></span>
               <span className="brand-name">Haizhu <span>Infinity Canvas</span></span>
             </div>
+            <SurfaceSwitcher />
           </div>
-          <ProjectMenu />
+          {surface === 'canvas' ? <ProjectMenu /> : <span />}
           <div className="tb-right">
-            <AgentChangeBar />
-            <SaveIndicator />
-            {runId && <RunProgress />}
-            {runId
-              ? <button className="btn danger running sm" onClick={() => void s.cancelRun()} data-testid="stop-run"><CircleStop />停止</button>
-              : <button className="btn primary sm" onClick={() => void s.runNodes()} disabled={!hasNodes} data-testid="run-all"><Play />运行全部</button>}
-            <button className="btn ghost sm icon" onClick={() => s.setHistoryOpen(true)} aria-label="版本记录" title="版本记录：回到之前的画布" data-testid="open-history"><History /></button>
-            <button className="btn ghost sm icon" onClick={() => setInspector(!inspector)} aria-label={inspector ? '收起属性面板' : '打开属性面板'} aria-pressed={inspector} data-testid="toggle-inspector"><PanelRightOpen /></button>
-            <button className={`btn sm${inspector && rightTab === 'assistant' ? ' on' : ''}`} onClick={() => { if (inspector && rightTab === 'assistant') setInspector(false); else { setInspector(true); s.setRightTab('assistant') } }} aria-pressed={inspector && rightTab === 'assistant'} title="画布助手：一句话搭节点" data-testid="open-assistant"><MessagesSquare />助手</button>
+            {surface === 'canvas' && (
+              <>
+                <AgentChangeBar />
+                <SaveIndicator />
+                {runId && <RunProgress />}
+                {runId
+                  ? <button className="btn danger running sm" onClick={() => void s.cancelRun()} data-testid="stop-run"><CircleStop />停止</button>
+                  : <button className="btn primary sm" onClick={() => void s.runNodes()} disabled={!hasNodes} data-testid="run-all"><Play />运行全部</button>}
+                <button className="btn ghost sm icon" onClick={() => s.setHistoryOpen(true)} aria-label="版本记录" title="版本记录：回到之前的画布" data-testid="open-history"><History /></button>
+                <button className="btn ghost sm icon" onClick={() => setInspector(!inspector)} aria-label={inspector ? '收起属性面板' : '打开属性面板'} aria-pressed={inspector} data-testid="toggle-inspector"><PanelRightOpen /></button>
+                <button className={`btn sm${inspector && rightTab === 'assistant' ? ' on' : ''}`} onClick={() => { if (inspector && rightTab === 'assistant') setInspector(false); else { setInspector(true); s.setRightTab('assistant') } }} aria-pressed={inspector && rightTab === 'assistant'} title="画布助手：一句话搭节点" data-testid="open-assistant"><MessagesSquare />助手</button>
+              </>
+            )}
+            {edition === 'commercial' && (
+              <button className="wallet-pill" onClick={() => s.setWalletOpen(true)} title="算力积分钱包与兑换码充值" data-testid="wallet-button">
+                <Coins size={13} />{creditBalance ?? '—'} 积分
+              </button>
+            )}
             <ThemeToggle />
             <button className="btn ghost sm icon" onClick={() => s.setShortcutsOpen(true)} aria-label="快捷键" title="快捷键（?）" data-testid="open-shortcuts"><Keyboard /></button>
             <button className="btn ghost sm" onClick={() => s.setSettingsOpen(true)} data-testid="open-settings">设置</button>
             {account && <button className="avatar" onClick={() => s.openSettings({ tab: 'account' })} title={account.email} aria-label={`账号：${account.email}`} data-testid="account-button">{account.email[0]!.toUpperCase()}</button>}
           </div>
         </header>
-        <ErrorBoundary><ProjectWorkspace inspector={inspector} setInspector={setInspector} /></ErrorBoundary>
+        <ErrorBoundary>
+          {surface === 'canvas' ? (
+            <ProjectWorkspace inspector={inspector} setInspector={setInspector} />
+          ) : (
+            <Suspense fallback={<div className="canvas-empty"><div className="muted">正在进入工作台…</div></div>}>
+              <CreationWorkbench kind={surface} />
+            </Suspense>
+          )}
+        </ErrorBoundary>
         <PreflightDialog />
-        {settingsOpen && <Settings />}
         <ConfirmRun />
         <ShortcutsSheet />
-        <Projects />
-        <CanvasHistory />
         <Lightbox />
-        <ImageTools />
-        <CompareSetup />
-        <CompareView />
-        <StoryboardTable />
-        <Timeline />
-        <Review />
+        <LazyModals />
         <ToastView />
       </div>
     </>

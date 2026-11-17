@@ -15,7 +15,7 @@
 
 <p align="center"><img src="docs/images/pipeline.webp" alt="画布上的一条完整流程：参考图反推、出图、生成视频和配音，右侧是所选节点的属性" width="100%"></p>
 
-- 当前版本：**v1.0.0-rc.26**（候选版，在 [Releases](https://github.com/HaizhuAI/HaizhuInfinityCanvas/releases) 标为 Pre-release）
+- 当前版本：**v1.0.0-rc.27**（候选版，在 [Releases](https://github.com/HaizhuAI/HaizhuInfinityCanvas/releases) 标为 Pre-release）
 - 源码状态：**公开仓库（源码可见）**，但尚未授予开源许可，保留所有权利（见 [LICENSE](./LICENSE)）
 - 目标平台：网页版（浏览器 / Docker，可开启注册登录部署成多人网站）· Windows 桌面版 · macOS 桌面版（Apple 芯片 / Intel）· Linux 桌面版（x64 / arm64）
 
@@ -59,7 +59,8 @@
 | Windows 10 / 11 | `…-win-x64-setup.exe`（安装版）· `…-win-x64-portable.exe`（便携版） | Windows on ARM 可直接运行 x64 版；没有代码签名，SmartScreen 提示时点「更多信息 → 仍要运行」 |
 | macOS 13+ | `…-mac-arm64.dmg`（Apple 芯片）· `…-mac-x64.dmg`（Intel） | 未公证；如首次启动被阻止，见 [Apple 的打开说明](https://support.apple.com/zh-cn/102445) |
 | Linux 桌面 | `.AppImage` · `.deb`（x64 / arm64） | AppImage 需要 `chmod +x` |
-| 服务器（网页版，不用 Docker） | `haizhu-infinity-canvas-<版本>-server.tar.gz` | 需要 Node.js 22.13+；解压后 `./start.sh`，见包内 README |
+| 服务器 · 开放自托管版 | `haizhu-infinity-canvas-<版本>-server-open.tar.gz` | 与桌面端同构（BYOK 自导入密钥 + `.hzpack` 素材包 + Skill + MCP Agent）；Node.js 22.13+ 解压运行 `./start.sh`，部署套件见 `deploy/server-open/` |
+| 服务器 · 企业商业封闭版 | `haizhu-infinity-canvas-<版本>-server-commercial.tar.gz` | 物理独立分包（强制登录 + 平台密封托管 API Key + 算力积分账本/充值卡密/支付回调 + `/admin` 企业后台 + 预置素材包/Skill）；部署套件见 `deploy/server-commercial/` |
 | Docker（x64 / arm64） | `docker pull ghcr.io/haizhuai/haizhu-infinity-canvas:<版本>`（最新候选版：`:rc`） | 或用仓库里的 `docker-compose.yml`：`docker compose pull && docker compose up -d`；设置 `HZC_TOKEN`，或开启账号模式部署成多人网站 |
 
 每个版本附 `SHA256SUMS.txt` 校验文件。
@@ -84,6 +85,7 @@
 14. **画布版本记录与排版工具**：保存时自动留版本（大量删除之前一定会留），可以手动保存并命名、只读预览、看清「恢复后会怎样」再恢复，恢复也能撤销；多选后一键对齐、等距、只整理选中的；选择 / 抓手两种工具、网格线 / 点阵 / 无；鼠标停在视频上即静音预览开头几秒（见[使用指南](./docs/03-guide/canvas-basics.md#版本记录rc21-起)）。
 15. **批量与复核**：一个批量节点放一批提示词、一组图片或一张 CSV，下游每条运行一次（每条单独缓存、单独计费，失败的条目单独重试），两个批量可以交叉或配对；结果多了用复核网格看完全部版本与条目，键盘打 好 / 待定 / 不要 标签、选用（见[使用指南](./docs/03-guide/canvas-basics.md#批量一批条目每条运行一次rc22-起)）。
 16. **工作台手感**：剧本（.txt / .md / .docx）和 CSV 直接拖进画布；选中的结果一键打包成一个按画布顺序编号、带清单的 ZIP；生成前在节点上看到预计费用；Claude Code 改了画布会写明改了什么，可定位、可只撤销它的改动；需要反馈问题时一键导出不含密钥的诊断包（依据：本机实际运行 BeefTV 的[对比](./docs/00-research/07-beeftv.md)）。
+17. **独立生图/视频创作工作台 + 可移植素材包 + 双服务端物理分包**：顶栏一键秒切**无限画布 | 生图工作台 | 视频工作台**，在独立工作台高频抽卡生图、首尾帧/多参考图生视频后一键「送入当前画布 / 新建画布精修」；支持导入与打包导出 `.hzpack` 素材包（角色主体、场景锚点、提示词模板）并供 MCP Agent 调用；服务端物理拆分为**开放自托管版**（`apps/server`，与桌面端同构开放自治）与**企业商业封闭版**（`apps/server-commercial`，强制登录、平台密封 API 密钥池、算力积分预扣与失败自动退回、充值卡密、HMAC 支付回调与 `/admin` 运营后台），并完成画布节点 `React.memo` 与按需分包流畅度重构（见[平台二次调研](./docs/00-research/08-platform-and-toonflow-v2.md)）。
 
 
 ## 文档导航
@@ -97,6 +99,7 @@
 | [docs/00-research/05-creative-platforms.md](./docs/00-research/05-creative-platforms.md) | 参考调研：Google Flow、即梦、LibTV、可灵、Runway、Krea、Flora、ComfyUI 等 30 余个图片 / 视频创作平台的交互规律与各模型提示词写法 |
 | [docs/00-research/06-toonflow.md](./docs/00-research/06-toonflow.md) | 参考调研：下载并运行 Toonflow（开源 AI 短剧平台），逐项对比，rc.20 采用了什么、没采用什么 |
 | [docs/00-research/07-beeftv.md](./docs/00-research/07-beeftv.md) | 参考调研：BeefTV 的结构与画布交互（静态阅读，只借鉴思路），rc.21 采用了什么、没采用什么 |
+| [docs/00-research/08-platform-and-toonflow-v2.md](./docs/00-research/08-platform-and-toonflow-v2.md) | 二次调研与全栈架构升级：Toonflow-app 及 Lovart/TapNow/FLORA/即梦/可灵对标、流畅度重构、独立生图/视频工作台与双服务端物理拆分方案 |
 | [docs/01-architecture/ADR-0001-tech-stack.md](./docs/01-architecture/ADR-0001-tech-stack.md) | 技术选型决策记录 |
 | [docs/01-architecture/ADR-0002-ui-design-system.md](./docs/01-architecture/ADR-0002-ui-design-system.md) | 动效决策（GSAP / Galaxy / Taste Skill；配色与布局已由 ADR-0003 取代） |
 | [docs/01-architecture/ADR-0003-studio-design-system.md](./docs/01-architecture/ADR-0003-studio-design-system.md) | 「工作室」设计系统：面向图片 / 视频创作者的内容优先界面（UI-UX-Pro-Max；配色字体已由 ADR-0005 取代） |
@@ -127,7 +130,8 @@
 ```bash
 pnpm install
 pnpm dev                 # server :8787 + web :5173（web 代理 /api）
-pnpm build && pnpm start # 构建后单进程运行：http://127.0.0.1:8787
+pnpm build && pnpm start            # 构建后运行开放式服务端：http://127.0.0.1:8787
+pnpm start:commercial               # 运行物理独立的企业商业封闭式服务端（默认账号登录 + 积分计费 + /admin）
 pnpm test && pnpm typecheck
 pnpm desktop:dev         # Electron 桌面壳（需 pnpm build 产物）
 pnpm desktop:package     # 当前系统的安装包（Linux: AppImage + deb；Windows 请用 CI）

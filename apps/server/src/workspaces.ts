@@ -4,12 +4,13 @@ import { Store } from './db'
 import type { SecretBox } from './secrets'
 import { AssetStore } from './assets'
 import { SkillStore } from './skills'
-import { Engine } from './engine'
+import { PackStore } from './assetPacks'
+import { Engine, type EngineBillingHooks, type ProfileCatalog } from './engine'
 import { Backups, type RecoveryNote } from './backup'
 
 /**
  * Everything one person works with: their canvases, model profiles (with encrypted API keys), files,
- * imported skills, run engine and backups. In a multi-user deployment each user gets their own folder
+ * imported skills, asset packs, run engine and backups. In a multi-user deployment each user gets their own folder
  * (<data>/users/<id>/) with its own database, so isolation does not depend on every query remembering
  * a user filter — one user's requests simply never touch another user's database or files.
  */
@@ -19,6 +20,7 @@ export interface Workspace {
   store: Store
   assets: AssetStore
   skills: SkillStore
+  packs: PackStore
   engine: Engine
   backups: Backups
   /** set when this workspace's database was damaged and restored from a backup when it was opened */
@@ -28,7 +30,11 @@ export interface Workspace {
 export interface WorkspaceOptions {
   secrets: SecretBox
   builtinSkills?: string
+  platformSkillsDir?: string
+  platformPacksDir?: string
   maxParallel?: number
+  profileCatalog?: ProfileCatalog
+  billingForUser?: (userId: string) => EngineBillingHooks
   /** storage quota per workspace, in bytes (a function: per user, and changes apply at once) */
   quotaBytes?: number | ((userId: string) => number | undefined)
   /** usage reporting (accounts mode) */
@@ -48,10 +54,17 @@ export function openWorkspace(id: string, dir: string, o: WorkspaceOptions): Wor
   const store = new Store(dbFile, o.secrets)
   const q = o.quotaBytes
   const assets = new AssetStore(dir, store, { quotaBytes: typeof q === 'function' ? () => q(id) : q, onUsage: o.onStorage && ((b) => o.onStorage!(id, b)) })
-  const skills = new SkillStore(o.builtinSkills, dir)
-  const engine = new Engine(store, assets, { skills, maxParallel: o.maxParallel, onRun: o.onRun && (() => o.onRun!(id)) })
+  const skills = new SkillStore(o.builtinSkills, dir, o.platformSkillsDir)
+  const packs = new PackStore(dir, { platformDir: o.platformPacksDir })
+  const engine = new Engine(store, assets, {
+    skills,
+    maxParallel: o.maxParallel,
+    profileCatalog: o.profileCatalog,
+    billing: o.billingForUser ? o.billingForUser(id) : undefined,
+    onRun: o.onRun && (() => o.onRun!(id)),
+  })
   const stopBackups = backups.schedule(store, () => undefined)
-  return { id, dir, store, assets, skills, engine, backups, recovery, stopBackups }
+  return { id, dir, store, assets, skills, packs, engine, backups, recovery, stopBackups }
 }
 
 /** Opens user workspaces on demand and closes ones nobody has used for a while. */

@@ -11,6 +11,28 @@ import { ProviderError } from './providers'
 import { SecretError } from './secrets'
 import type { SkillStore } from './skills'
 import { DEFAULT_DIRECTOR_SKILL } from './handlers'
+import type { ModelProfile } from '@hzc/core'
+
+export interface ProfileCatalog {
+  getProfile(id: string): ModelProfile | undefined
+  getApiKey(id: string): string | undefined
+}
+
+export interface EngineCallBillingContext {
+  runId: string
+  projectId: string
+  nodeId: string
+  nodeType: string
+  profile?: ModelProfile
+  count: number
+}
+
+export interface EngineBillingHooks {
+  /** Called right before a non-cached provider handler runs; throw NodeError to refuse insufficient credits. */
+  beforeCall?: (ctx: EngineCallBillingContext) => unknown
+  /** Called after the provider handler settles (`ok: false` triggers automatic refund of held credits). */
+  afterCall?: (ctx: EngineCallBillingContext & { ok: boolean; hold?: unknown }) => void
+}
 
 type Listener = (e: RunEvent) => void
 
@@ -146,18 +168,22 @@ export class Engine {
   private pollDelays?: number[]
   private skills?: SkillStore
   private onRun?: () => void
+  private profileCatalog?: ProfileCatalog
+  private billing?: EngineBillingHooks
   /** provider calls that may be in flight at once, over all models (1 = one node at a time) */
   readonly maxParallel: number
 
   constructor(
     private store: Store,
     private assets: AssetStore,
-    opts: { chatAdapter?: HandlerCtx['chatAdapter']; /** test hook: provider polling schedule */ pollDelays?: number[]; skills?: SkillStore; maxParallel?: number; /** usage counting (accounts mode) */ onRun?: () => void } = {},
+    opts: { chatAdapter?: HandlerCtx['chatAdapter']; /** test hook: provider polling schedule */ pollDelays?: number[]; skills?: SkillStore; maxParallel?: number; /** usage counting (accounts mode) */ onRun?: () => void; profileCatalog?: ProfileCatalog; billing?: EngineBillingHooks } = {},
   ) {
     this.chatAdapter = opts.chatAdapter
     this.pollDelays = opts.pollDelays
     this.skills = opts.skills
     this.onRun = opts.onRun
+    this.profileCatalog = opts.profileCatalog
+    this.billing = opts.billing
     this.maxParallel = clampInt(opts.maxParallel, 1, MAX_PARALLEL_CAP) ?? DEFAULT_MAX_PARALLEL
   }
 
@@ -169,7 +195,7 @@ export class Engine {
    * - nodes without a model (Export: FFmpeg on this computer): one at a time.
    */
   private limitFor(node: GraphNode): { key: string; max: number } {
-    const p = node.data.profileId ? this.store.getProfile(node.data.profileId) : undefined
+    const p = node.data.profileId ? (this.profileCatalog ?? this.store).getProfile(node.data.profileId) : undefined
     if (!p) return { key: 'local', max: 1 }
     const own = clampInt(p.defaults?._concurrency, 1, MAX_PARALLEL_CAP)
     if (own) return { key: `p:${p.id}`, max: own }
@@ -208,7 +234,7 @@ export class Engine {
       }
       const stored = this.store.getNodeOutput(projectId, nodeId)
       const force = opts.force && (!targets || targets.has(nodeId))
-      const profile = node.data.profileId ? this.store.getProfile(node.data.profileId) : undefined
+      const profile = node.data.profileId ? (this.profileCatalog ?? this.store).getProfile(node.data.profileId) : undefined
       const count = node.type === 'image-gen' || node.type === 'video-gen' ? variationCount(node.data.params?.count) : 1
       const priced = (runs: number) => profile?.cost ? { amount: Math.round(profile.cost.amount * count * runs * 10000) / 10000, currency: profile.cost.currency } : null
       const base = { nodeId, type: node.type, label: node.data.label ?? NODE_TYPE_MAP[node.type]?.label ?? node.type, profileName: profile?.name, generative: GENERATIVE_TYPES.has(node.type), count }
@@ -311,7 +337,7 @@ export class Engine {
     // which batch entry a value came from never changes what it produces (untagged inputs are kept as they are)
     const inputs = untagged(tagged)
     const n = graph.nodes.find((x) => x.id === nodeId)!
-    const p = n.data.profileId ? this.store.getProfile(n.data.profileId) : undefined
+    const p = n.data.profileId ? (this.profileCatalog ?? this.store).getProfile(n.data.profileId) : undefined
     const material = {
       type: n.type,
       // how batches are combined decides which entries run, never what one entry makes
@@ -365,8 +391,29 @@ export class Engine {
     }
 
     /** the node's handler (throws) */
-    const call = (node: GraphNode, inputs: Record<string, PortValue[]>, key: string, force: boolean, sources: ReturnType<typeof inputSources> | undefined, report: (p: string) => void) => {
-      const profile = node.data.profileId ? this.store.getProfile(node.data.profileId) : undefined
+    const call = async (node: GraphNode, inputs: Record<string, PortValue[]>, key: string, force: boolean, sources: ReturnType<typeof inputSources> | undefined, report: (p: string) => void) => {
+      const catalog = this.profileCatalog ?? this.store
+      const profile = node.data.profileId ? catalog.getProfile(node.data.profileId) : undefined
+      const count = node.type === 'image-gen' || node.type === 'video-gen' ? variationCount(node.data.params?.count) : 1
+      const billCtx: EngineCallBillingContext = { runId: run.id, projectId: run.projectId, nodeId: node.id, nodeType: node.type, profile, count }
+      const hold = this.billing?.beforeCall ? this.billing.beforeCall(billCtx) : undefined
+      try {
+        const out = await handlerFor(node.type)({
+          node, inputs, sources, profile,
+          apiKey: profile ? catalog.getApiKey(profile.id) : undefined,
+          assets: this.assets, signal: run.ctrl.signal, chatAdapter: this.chatAdapter, skills: this.skills, graph,
+          job: { store: this.store, projectId: run.projectId, nodeId: node.id, cacheKey: key, force, report, pollDelays: this.pollDelays },
+        })
+        this.billing?.afterCall?.({ ...billCtx, ok: true, hold })
+        return out
+      } catch (err) {
+        try { this.billing?.afterCall?.({ ...billCtx, ok: false, hold }) } catch { /* refund must never mask the provider error */ }
+        throw err
+      }
+    }
+
+    const _unusedOldCall = (node: GraphNode, inputs: Record<string, PortValue[]>, key: string, force: boolean, sources: ReturnType<typeof inputSources> | undefined, report: (p: string) => void) => {
+      const profile = node.data.profileId ? (this.profileCatalog ?? this.store).getProfile(node.data.profileId) : undefined
       return handlerFor(node.type)({
         node, inputs, sources, profile,
         apiKey: profile ? this.store.getApiKey(profile.id) : undefined,

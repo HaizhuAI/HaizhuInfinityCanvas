@@ -13,6 +13,8 @@ import type { Store } from './db'
 import { QuotaError, type AssetStore } from './assets'
 import type { Engine } from './engine'
 import type { SkillStore } from './skills'
+import { PackStore } from './assetPacks'
+import { AssetPackError } from '@hzc/core'
 import { extractFrame, ffmpegInfo, MediaError, probe, requireFfmpeg, run as runCmd, withTemp } from './media'
 import { shotsToGraph, splitShots, SPLIT_MAX_SHOTS, videoOfNode } from './shots'
 import {
@@ -38,6 +40,7 @@ export interface McpContext {
   assets: AssetStore
   engine: Engine
   skills: SkillStore
+  packs?: PackStore
   version: string
   /** the server runs on this machine for one person: tools may read local files and return file paths */
   localFiles: boolean
@@ -989,6 +992,80 @@ const TOOLS: Tool[] = [
           'A subject node is referenced as @name; its description is added to the prompt automatically.',
         ],
       }
+    },
+  },
+  {
+    name: 'asset_packs', title: '浏览与载入素材包',
+    description: 'List installed or built-in .hzpack Asset Packs (action="list"), inspect a pack\'s @subjects / assets / prompts (action="get"), import a local .hzpack file on desktop/local servers (action="import_file"), or install a pack / subject / prompt into a project canvas (action="install").',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'get', 'install', 'import_file'], description: 'default "list"' },
+        pack_id: { type: 'string', description: 'required for get / install' },
+        project_id: { type: 'string', description: 'optional target canvas id when action="install" places @subjects or media nodes onto a canvas' },
+        item_kind: { type: 'string', enum: ['all', 'subject', 'asset', 'prompt'], description: 'default "all" when action="install"' },
+        item_id: { type: 'string', description: 'subject id/name, asset id, or prompt id when installing a single item' },
+        file_path: { type: 'string', description: 'local absolute path to a .hzpack / .zip / .json pack when action="import_file" (desktop/local only)' },
+      },
+    },
+    run: async (a, ctx) => {
+      const packs = ctx.packs ?? new PackStore(ctx.assets.dataDir)
+      const act = s(a.action)?.trim() || 'list'
+      if (act === 'list') {
+        return { packs: packs.list() }
+      }
+      if (act === 'get') {
+        const pid = need(a, 'pack_id')
+        const detail = packs.get(pid)
+        if (!detail) throw new ToolError(`找不到素材包「${pid}」`)
+        return { pack: detail }
+      }
+      if (act === 'import_file') {
+        if (!ctx.localFiles) throw new ToolError('只有桌面版或本机开放式服务端支持从本地路径导入素材包')
+        const fp = need(a, 'file_path')
+        if (!isAbsolute(fp) || !existsSync(fp)) throw new ToolError(`找不到本地素材包文件：${fp}`)
+        try {
+          const imported = packs.importBuffer(readFileSync(fp), 'user')
+          hubFor(ctx.store).emit({ kind: 'packs' })
+          return { pack: imported }
+        } catch (e) {
+          if (e instanceof AssetPackError) throw new ToolError(e.message)
+          throw e
+        }
+      }
+      if (act === 'install') {
+        const pid = need(a, 'pack_id')
+        const projId = s(a.project_id)?.trim()
+        const proj = projId ? project(ctx, { project_id: projId }) : undefined
+        const ik = s(a.item_kind)
+        const itemKind = ik === 'subject' || ik === 'asset' || ik === 'prompt' ? ik : 'all'
+        try {
+          const before = proj ? proj.graph : undefined
+          const res = packs.installToWorkspace(pid, ctx.store, ctx.assets, {
+            projectId: proj?.id,
+            itemKind,
+            itemId: s(a.item_id)?.trim(),
+          })
+          if (proj && before && res.rev) {
+            const updated = ctx.store.getProject(proj.id)!
+            const summary = diffSummary(diffGraphs(before, updated.graph))
+            const client = clientNames.get(ctx.store) ?? 'Agent'
+            const rec = ctx.store.addAgentChange({ projectId: proj.id, client, tool: 'asset_packs', summary, nodeIds: res.addedNodeIds, before, after: updated.graph })
+            hubFor(ctx.store).emit({
+              kind: 'project',
+              projectId: proj.id,
+              rev: res.rev,
+              source: 'mcp',
+              change: { id: rec.id, client, summary, nodeIds: res.addedNodeIds },
+            })
+          }
+          return { result: res }
+        } catch (e) {
+          if (e instanceof AssetPackError || e instanceof QuotaError) throw new ToolError(e.message)
+          throw e
+        }
+      }
+      throw new ToolError(`不支持的 action「${act}」`)
     },
   },
 ]

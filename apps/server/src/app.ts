@@ -26,8 +26,12 @@ import { MCP_PROTOCOLS, handleMcpMessage } from './mcp'
 import type { Backups, RecoveryNote } from './backup'
 import { installAuth, type AuthConfig } from './auth'
 import type { Workspace } from './workspaces'
+import { PackStore } from './assetPacks'
+import { installPackRoutes } from './packRoutes'
+import { installWorkbenchRoutes } from './workbench'
+import type { HandlerCtx } from './handlers'
 
-export const APP_VERSION = '1.0.0-rc.26'
+export const APP_VERSION = '1.0.0-rc.27'
 
 export interface AppOptions {
   /** single-user mode (desktop app, one WebUI): the one workspace. Absent in accounts mode. */
@@ -35,6 +39,9 @@ export interface AppOptions {
   assets?: AssetStore
   engine?: Engine
   skills?: SkillStore
+  packs?: PackStore
+  chatAdapter?: HandlerCtx['chatAdapter']
+  pollDelays?: number[]
   /** how GitHub archives are downloaded (tests replace it) */
   skillFetch?: typeof fetch
   /** built web UI directory; if it exists it is served at / */
@@ -66,7 +73,7 @@ export interface AppOptions {
 }
 
 /** what a request works on: the signed-in user's workspace, or the single workspace */
-type Ws = Pick<Workspace, 'store' | 'assets' | 'engine' | 'skills'> & { backups?: Backups; recovery?: RecoveryNote }
+type Ws = Pick<Workspace, 'store' | 'assets' | 'engine' | 'skills' | 'packs'> & { backups?: Backups; recovery?: RecoveryNote }
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -87,7 +94,15 @@ export const BUNDLE_LIMIT = 2 * 1024 ** 3
 
 export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const single: Ws | undefined = opts.store && opts.assets && opts.engine && opts.skills
-    ? { store: opts.store, assets: opts.assets, engine: opts.engine, skills: opts.skills, backups: opts.backups, recovery: opts.recovery }
+    ? {
+        store: opts.store,
+        assets: opts.assets,
+        engine: opts.engine,
+        skills: opts.skills,
+        packs: opts.packs ?? new PackStore(opts.assets.dataDir),
+        backups: opts.backups,
+        recovery: opts.recovery,
+      }
     : undefined
   if (!single && !opts.accounts) throw new Error('buildApp needs a workspace (store, assets, engine, skills) or accounts')
   // fail closed: in accounts mode a request without a signed-in user never gets anyone's workspace
@@ -102,7 +117,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   installSecurity(app, { accessToken: opts.accessToken, allowedHosts: opts.allowedHosts, hsts: opts.hsts })
   if (opts.accounts) installAuth(app, opts.accounts)
 
-  app.get('/api/health', async () => ({ ok: true, name: 'haizhu-infinity-canvas', version: APP_VERSION, accounts: !!opts.accounts }))
+  app.get('/api/health', async () => ({ ok: true, name: 'haizhu-infinity-canvas', version: APP_VERSION, edition: 'open' as const, accounts: !!opts.accounts }))
 
   /** environment status for Settings: FFmpeg availability (video reverse / export need it) */
   app.get<{ Querystring: { refresh?: string } }>('/api/system', async (req) => {
@@ -111,7 +126,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const latest = w.backups?.list()[0]
     const usage = w.assets.usage()
     return {
-      version: APP_VERSION, maxParallel: w.engine.maxParallel,
+      version: APP_VERSION, edition: 'open' as const, maxParallel: w.engine.maxParallel,
       // server details are the operator's business, not every signed-in user's
       ...(opts.accounts ? {} : { node: process.versions.node, platform: process.platform }),
       ffmpeg: { ok: f.ok, version: opts.accounts ? undefined : f.version, h264: f.h264, aac: f.aac, error: opts.accounts ? undefined : f.error },
@@ -395,6 +410,15 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   app.delete<{ Params: { id: string } }>('/api/assets/:id', async (req, reply) =>
     ws(req).assets.remove(req.params.id) ? reply.code(204).send() : reply.code(404).send({ error: 'not found' }))
+
+  // ---- asset packs (.hzpack) & standalone image/video creation workbenches (rc.27)
+  installPackRoutes(app, { ws, allowUserWrite: true })
+  installWorkbenchRoutes(app, {
+    ws,
+    chatAdapter: opts.chatAdapter,
+    pollDelays: opts.pollDelays,
+    onRun: (req) => { if (opts.accounts && req.user) opts.accounts.accounts.recordRun(req.user.id) },
+  })
 
   // ---- prompt library: saved prompts
   app.get('/api/prompts', async (req) => ws(req).store.listPrompts())
@@ -739,7 +763,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     mcpFailures.ok(req.ip)
     const version = req.headers['mcp-protocol-version']
     if (typeof version === 'string' && !(MCP_PROTOCOLS as readonly string[]).includes(version)) return reply.code(400).send(mcpError(-32600, `Unsupported MCP-Protocol-Version ${version}`))
-    const ctx = { store: w.store, assets: w.assets, engine: w.engine, skills: w.skills, version: APP_VERSION, localFiles: !!opts.localFiles }
+    const ctx = { store: w.store, assets: w.assets, engine: w.engine, skills: w.skills, packs: w.packs, version: APP_VERSION, localFiles: !!opts.localFiles }
     const body = req.body
     if (Array.isArray(body)) {
       const answers = (await Promise.all(body.slice(0, 50).map((m) => handleMcpMessage(m, ctx)))).filter((x) => x !== null)

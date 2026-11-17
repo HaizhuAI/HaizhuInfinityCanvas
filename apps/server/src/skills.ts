@@ -5,7 +5,8 @@ import { parse as parseYaml } from 'yaml'
 /**
  * Agent Skills (https://agentskills.io/specification): a folder with a SKILL.md made of YAML
  * frontmatter (name, description, optional license / compatibility / metadata / allowed-tools)
- * followed by Markdown instructions. Built-in skills ship with the app; user skills live in
+ * followed by Markdown instructions. Built-in skills ship with the app; platform preset skills
+ * (commercial deployments) live in <platformDir>/skills/<name>/SKILL.md; user skills live in
  * <dataDir>/skills/<name>/SKILL.md. Skills here are prompt instructions only — bundled scripts
  * are never executed (or even stored).
  *
@@ -25,7 +26,7 @@ export const isSkillKind = (v: unknown): v is SkillKind => (SKILL_KINDS as reado
 export interface SkillMeta {
   name: string
   description: string
-  source: 'builtin' | 'user'
+  source: 'builtin' | 'platform' | 'user'
   /** frontmatter `license`, else recognised from a LICENSE file shipped with the skill */
   license?: string
   compatibility?: string
@@ -76,7 +77,7 @@ export function parseSkill(text: string, source: SkillMeta['source'], dirName?: 
   return {
     name, description: f.description.trim(), source, metadata, body,
     license: typeof f.license === 'string' ? f.license : undefined,
-    compatibility: typeof f.compatibility === 'string' ? f.compatibility : undefined,
+    compatibility: typeof f.compatibility !== 'undefined' ? (f.compatibility as string) : undefined,
     label: metadata['hzc-label'] || name,
     kind: isSkillKind(metadata['hzc-kind']) ? metadata['hzc-kind'] : undefined,
     references: [],
@@ -150,12 +151,16 @@ function licenseFile(dir: string): string | undefined {
 export class SkillStore {
   private builtin = new Map<string, Skill>()
   private userDir: string
-
+  private platformDir?: string
   private dirs = new Map<string, string>()
 
-  constructor(builtinDir: string | undefined, dataDir: string) {
+  constructor(builtinDir: string | undefined, dataDir: string, platformDir?: string) {
     this.userDir = join(dataDir, 'skills')
     mkdirSync(this.userDir, { recursive: true })
+    if (platformDir) {
+      this.platformDir = platformDir
+      mkdirSync(this.platformDir, { recursive: true })
+    }
     if (builtinDir && existsSync(builtinDir)) {
       for (const d of readdirSync(builtinDir, { withFileTypes: true })) {
         const file = join(builtinDir, d.name, 'SKILL.md')
@@ -181,11 +186,20 @@ export class SkillStore {
     }
   }
 
-  private readUser(name: string): Skill | undefined {
-    const dir = join(this.userDir, name)
+  private readFromRoot(root: string | undefined, name: string, source: 'platform' | 'user'): Skill | undefined {
+    if (!root) return undefined
+    const dir = join(root, name)
     const file = join(dir, 'SKILL.md')
     if (!existsSync(file)) return undefined
-    try { return this.withFiles(parseSkill(readFileSync(file, 'utf8'), 'user', name), dir) } catch { return undefined }
+    try { return this.withFiles(parseSkill(readFileSync(file, 'utf8'), source, name), dir) } catch { return undefined }
+  }
+
+  private readPlatform(name: string): Skill | undefined {
+    return this.readFromRoot(this.platformDir, name, 'platform')
+  }
+
+  private readUser(name: string): Skill | undefined {
+    return this.readFromRoot(this.userDir, name, 'user')
   }
 
   /**
@@ -211,31 +225,43 @@ export class SkillStore {
   }
 
   list(): SkillMeta[] {
+    const seen = new Set<string>(this.builtin.keys())
+    const platform: Skill[] = []
+    if (this.platformDir && existsSync(this.platformDir)) {
+      for (const d of readdirSync(this.platformDir, { withFileTypes: true })) {
+        if (!d.isDirectory() || !NAME_RE.test(d.name) || seen.has(d.name)) continue
+        const s = this.readPlatform(d.name)
+        if (s) { seen.add(d.name); platform.push(s) }
+      }
+    }
     const user: Skill[] = []
     for (const d of readdirSync(this.userDir, { withFileTypes: true })) {
-      if (!d.isDirectory() || !NAME_RE.test(d.name)) continue
+      if (!d.isDirectory() || !NAME_RE.test(d.name) || seen.has(d.name)) continue
       const s = this.readUser(d.name)
       if (s) user.push(s)
     }
-    return [...this.builtin.values(), ...user].map(({ body: _b, ...meta }) => meta)
+    return [...this.builtin.values(), ...platform, ...user].map(({ body: _b, ...meta }) => meta)
   }
 
   get(name: string): Skill | undefined {
     if (!NAME_RE.test(name)) return undefined
-    return this.builtin.get(name) ?? this.readUser(name)
+    return this.builtin.get(name) ?? this.readPlatform(name) ?? this.readUser(name)
   }
 
-  /** Save a user skill from SKILL.md text. Name comes from the validated frontmatter (no path tricks). */
-  import(text: string, opts: { kind?: SkillKind } = {}): Skill {
+  /** Save a user (or platform) skill from SKILL.md text. Name comes from the validated frontmatter (no path tricks). */
+  import(text: string, opts: { kind?: SkillKind; target?: 'user' | 'platform' } = {}): Skill {
     return this.importFiles([{ path: 'SKILL.md', data: text }], opts)
   }
 
   /**
-   * Save a user skill from the files of its folder (paths relative to the folder). Only SKILL.md,
+   * Save a skill from the files of its folder (paths relative to the folder). Only SKILL.md,
    * references/*.md|txt and LICENSE / README are kept; anything else (scripts, images) is dropped.
-   * Importing a skill with the name of an existing user skill replaces it (an update).
+   * Importing a skill with the name of an existing skill of the same tier replaces it (an update).
    */
-  importFiles(files: SkillFile[], opts: { kind?: SkillKind; sourceUrl?: string } = {}): Skill {
+  importFiles(files: SkillFile[], opts: { kind?: SkillKind; sourceUrl?: string; target?: 'user' | 'platform' } = {}): Skill {
+    const target = opts.target ?? 'user'
+    const rootDir = target === 'platform' ? this.platformDir : this.userDir
+    if (!rootDir) throw new SkillError('当前服务端未启用平台预置 Skill 目录')
     const kept = new Map<string, Buffer>()
     let total = 0
     for (const f of files) {
@@ -249,11 +275,12 @@ export class SkillStore {
     }
     const md = kept.get('SKILL.md')
     if (!md) throw new SkillError('没有找到 SKILL.md')
-    const s = parseSkill(md.toString('utf8'), 'user')
+    const s = parseSkill(md.toString('utf8'), target)
     if (this.builtin.has(s.name)) throw new SkillError(`「${s.name}」与内置 Skill 同名，请改一个 name`)
+    if (target === 'user' && this.readPlatform(s.name)) throw new SkillError(`「${s.name}」与平台预置 Skill 同名，请改一个 name`)
     // write to a fresh folder, then swap it in: a failed import never leaves half a skill behind
-    const dir = join(this.userDir, s.name)
-    const tmp = join(this.userDir, `.${s.name}.${process.pid}.${Date.now()}`)
+    const dir = join(rootDir, s.name)
+    const tmp = join(rootDir, `.${s.name}.${process.pid}.${Date.now()}`)
     try {
       for (const [path, data] of kept) {
         mkdirSync(dirname(join(tmp, path)), { recursive: true })
@@ -266,25 +293,31 @@ export class SkillStore {
     } finally {
       if (existsSync(tmp) && statSync(tmp).isDirectory()) rmSync(tmp, { recursive: true, force: true })
     }
-    return this.readUser(s.name)!
+    return (target === 'platform' ? this.readPlatform(s.name) : this.readUser(s.name))!
   }
 
-  /** change what a user skill is used for (the guess on import can be wrong) */
-  setKind(name: string, kind: SkillKind): Skill | undefined {
+  /** change what a user (or platform) skill is used for (the guess on import can be wrong) */
+  setKind(name: string, kind: SkillKind, target: 'user' | 'platform' = 'user'): Skill | undefined {
     if (!NAME_RE.test(name)) return undefined
     if (this.builtin.has(name)) throw new SkillError('内置 Skill 的用途不能修改')
-    const dir = join(this.userDir, name)
+    if (target === 'user' && this.readPlatform(name)) throw new SkillError('平台预置 Skill 只能由管理员修改')
+    const rootDir = target === 'platform' ? this.platformDir : this.userDir
+    if (!rootDir) return undefined
+    const dir = join(rootDir, name)
     if (!existsSync(join(dir, 'SKILL.md'))) return undefined
     let side: Sidecar = {}
     try { side = JSON.parse(readFileSync(join(dir, 'hzc.json'), 'utf8')) as Sidecar } catch { /* none yet */ }
     writeFileSync(join(dir, 'hzc.json'), JSON.stringify({ ...side, kind }, null, 2))
-    return this.readUser(name)
+    return target === 'platform' ? this.readPlatform(name) : this.readUser(name)
   }
 
-  remove(name: string): boolean {
+  remove(name: string, target: 'user' | 'platform' = 'user'): boolean {
     if (!NAME_RE.test(name)) return false
     if (this.builtin.has(name)) throw new SkillError('内置 Skill 不能删除')
-    const dir = join(this.userDir, name)
+    if (target === 'user' && this.readPlatform(name)) throw new SkillError('平台预置 Skill 只能由管理员移除')
+    const rootDir = target === 'platform' ? this.platformDir : this.userDir
+    if (!rootDir) return false
+    const dir = join(rootDir, name)
     if (!existsSync(dir)) return false
     rmSync(dir, { recursive: true, force: true })
     return true

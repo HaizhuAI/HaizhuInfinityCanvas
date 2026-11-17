@@ -242,8 +242,8 @@ function ProfileForm({ initial, onDone }: { initial: FormState; onDone: (created
 }
 
 function ProfilesPane({ addKind }: { addKind?: ModelKind }) {
-  const { profiles, loadProfiles, bindUnbound, showToast, settingsIntent, setSettingsOpen } = useStore()
-  const [form, setForm] = useState<FormState | null>(addKind ? blank(addKind) : null)
+  const { profiles, loadProfiles, bindUnbound, showToast, settingsIntent, setSettingsOpen, edition, account } = useStore()
+  const [form, setForm] = useState<FormState | null>(addKind && edition === 'open' ? blank(addKind) : null)
   const done = (created?: ModelProfilePublic) => {
     setForm(null)
     if (!created) return
@@ -252,7 +252,7 @@ function ProfilesPane({ addKind }: { addKind?: ModelKind }) {
     showToast(n ? `已添加「${created.name}」，画布上 ${n} 个节点已选用它` : `已添加「${created.name}」，可以从左侧拖入画布`)
     if (settingsIntent?.addKind) setSettingsOpen(false) // opened from a node or the pre-run check: go back there
   }
-  if (form) return <ProfileForm initial={form} onDone={done} />
+  if (form && edition === 'open') return <ProfileForm initial={form} onDone={done} />
 
   async function remove(p: ModelProfilePublic) {
     if (!confirm(`删除模型档案「${p.name}」？画布上绑定它的节点会提示缺失。`)) return
@@ -262,8 +262,12 @@ function ProfilesPane({ addKind }: { addKind?: ModelKind }) {
 
   return (
     <>
-      <h3>模型档案</h3>
-      <p className="muted">每个档案对应一个可拖入画布的模型智能体。所有模型请求都由本机服务端发出。</p>
+      <h3>{edition === 'commercial' ? '平台授权模型' : '模型档案'}</h3>
+      <p className="muted">
+        {edition === 'commercial'
+          ? '以下模型由平台统一托管并按算力积分计费，可直接拖入画布或在生图/视频工作台选用。'
+          : '每个档案对应一个可拖入画布的模型智能体。所有模型请求都由本机服务端发出。'}
+      </p>
       <div className="pcard-list">
         {profiles.map((p) => {
           const Icon = KIND_ICON[p.kind]
@@ -272,18 +276,29 @@ function ProfilesPane({ addKind }: { addKind?: ModelKind }) {
               <span className="chip-ico" style={{ '--c': KIND_COLOR[p.kind] } as React.CSSProperties}><Icon /></span>
               <div className="txt">
                 <div className="nm">{p.name}</div>
-                <div className="ds">{KIND_LABEL[p.kind]} · {p.adapter} · {p.model}{p.cost ? ` · ${p.cost.currency === 'CNY' ? '¥' : p.cost.currency === 'USD' ? '$' : p.cost.currency + ' '}${p.cost.amount}/次` : ''}</div>
+                <div className="ds">
+                  {KIND_LABEL[p.kind]} · {p.adapter} · {p.model}
+                  {p.cost ? ` · ${p.cost.currency === 'CREDITS' ? `${p.cost.amount} 积分` : `${p.cost.currency === 'CNY' ? '¥' : p.cost.currency === 'USD' ? '$' : p.cost.currency + ' '}${p.cost.amount}`}/次` : ''}
+                </div>
               </div>
-              <span className={`tag${p.hasKey ? ' ok' : ''}`} data-testid="pcard-key">{p.hasKey ? '已设置 Key' : '无 Key'}</span>
-              <button className="btn sm icon ghost" title="编辑" aria-label={`编辑 ${p.name}`}
-                onClick={() => setForm({ id: p.id, name: p.name, kind: p.kind, adapter: p.adapter, endpoint: p.endpoint, model: p.model, apiKey: undefined, defaultsText: JSON.stringify(p.defaults ?? {}, null, 2), costAmount: p.cost ? String(p.cost.amount) : '', costCurrency: p.cost?.currency ?? 'CNY' })}><Pencil /></button>
-              <button className="btn sm icon ghost" title="删除" aria-label={`删除 ${p.name}`} onClick={() => void remove(p)}><Trash /></button>
+              <span className={`tag${p.hasKey ? ' ok' : ''}`} data-testid="pcard-key">{edition === 'commercial' ? '官方托管' : (p.hasKey ? '已设置 Key' : '无 Key')}</span>
+              {edition === 'open' && (
+                <>
+                  <button className="btn sm icon ghost" title="编辑" aria-label={`编辑 ${p.name}`}
+                    onClick={() => setForm({ id: p.id, name: p.name, kind: p.kind, adapter: p.adapter, endpoint: p.endpoint, model: p.model, apiKey: undefined, defaultsText: JSON.stringify(p.defaults ?? {}, null, 2), costAmount: p.cost ? String(p.cost.amount) : '', costCurrency: p.cost?.currency ?? 'CNY' })}><Pencil /></button>
+                  <button className="btn sm icon ghost" title="删除" aria-label={`删除 ${p.name}`} onClick={() => void remove(p)}><Trash /></button>
+                </>
+              )}
             </div>
           )
         })}
-        {profiles.length === 0 && <div className="sb-empty">还没有模型档案</div>}
+        {profiles.length === 0 && <div className="sb-empty">{edition === 'commercial' ? '平台暂未上架模型' : '还没有模型档案'}</div>}
       </div>
-      <button className="btn primary" onClick={() => setForm(blank())} data-testid="add-profile"><Plus />添加模型</button>
+      {edition === 'open' ? (
+        <button className="btn primary" onClick={() => setForm(blank())} data-testid="add-profile"><Plus />添加模型</button>
+      ) : account?.isAdmin ? (
+        <a className="btn primary" href="/admin"><ShieldCheck />前往企业管理后台配置模型与密钥</a>
+      ) : null}
     </>
   )
 }
@@ -519,7 +534,7 @@ metadata:
 const KIND_NAME: Record<SkillKind, string> = { 'image-reverse': '图片反推', director: '导演分镜', prompt: '提示词写法' }
 
 function SkillsPane() {
-  const { skills, loadSkills, showToast } = useStore()
+  const { skills, loadSkills, showToast, edition } = useStore()
   const [importing, setImporting] = useState(false)
   const [text, setText] = useState(SKILL_TEMPLATE)
   const [err, setErr] = useState('')
@@ -577,7 +592,7 @@ function SkillsPane() {
       <h3>Skill</h3>
       <p className="muted">Skill 是给模型的一套专业指令（Agent Skills 开放格式，SKILL.md + 参考文件）。图片反推节点可以用它把参考图反推成提示词，导演节点用它把创意拆成分镜，「优化提示词」可以用它代替内置的写法。只使用其中的文字说明，不会执行或保存任何脚本。</p>
 
-      <div className="skill-import" data-testid="skill-import">
+      {edition === 'open' && <div className="skill-import" data-testid="skill-import">
         <div className="si-row">
           <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="GitHub 链接，例如 https://github.com/作者/仓库" aria-label="Skill 的 GitHub 链接" data-testid="skill-url"
             onKeyDown={(e) => { if (e.key === 'Enter' && url.trim()) void attempt('url', () => api.importSkillUrl(url.trim(), kind || undefined)).then((ok) => ok && setUrl('')) }} />
@@ -598,7 +613,7 @@ function SkillsPane() {
         </div>
         {err && <div className="form-err" role="alert" data-testid="skill-error">{err}</div>}
         <div className="hint"><Info aria-hidden="true" /><span>导入的 Skill 来自它的作者，遵循作者的许可证（显示在卡片上，例如 GPL-3.0）。它只保存在你这台电脑上，海柱不会把它打包或再分发。</span></div>
-      </div>
+      </div>}
 
       {groups.map(([title, list]) => list.length > 0 && (
         <section key={title} className="skill-group">
@@ -616,20 +631,20 @@ function SkillsPane() {
                     {s.sourceUrl && <a href={s.sourceUrl} target="_blank" rel="noreferrer"><ExternalLink />来源</a>}
                   </div>
                 </div>
-                {s.source === 'user' ? (
+                {s.source === 'user' && edition === 'open' ? (
                   <select className="kind-pick" value={s.kind ?? ''} aria-label={`${s.label} 的用途`} data-testid={`skill-kind-${s.name}`}
                     onChange={(e) => { const k = e.target.value as SkillKind; if (k) void api.setSkillKind(s.name, k).then(() => loadSkills(), (er: Error) => showToast(er.message)) }}>
                     {!s.kind && <option value="">选择用途…</option>}
                     <option value="image-reverse">图片反推</option><option value="director">导演分镜</option><option value="prompt">提示词写法</option>
                   </select>
-                ) : <span className="tag ok">内置</span>}
-                {s.sourceUrl && (
+                ) : <span className="tag ok">{s.source === 'platform' ? '官方预置' : '内置'}</span>}
+                {s.sourceUrl && edition === 'open' && (
                   <button className="btn sm icon ghost" title="从 GitHub 重新导入最新版" aria-label={`更新 ${s.label}`} disabled={!!busy} data-testid={`skill-update-${s.name}`}
                     onClick={() => void attempt(`up:${s.name}`, () => api.importSkillUrl(s.sourceUrl!, s.kind))}>
                     {busy === `up:${s.name}` ? <LoaderCircle className="spin" /> : <RefreshCw />}
                   </button>
                 )}
-                {s.source === 'user' && <button className="btn sm icon ghost" title="删除" aria-label={`删除 ${s.name}`} onClick={() => void remove(s)}><Trash /></button>}
+                {s.source === 'user' && edition === 'open' && <button className="btn sm icon ghost" title="删除" aria-label={`删除 ${s.name}`} onClick={() => void remove(s)}><Trash /></button>}
               </div>
             ))}
           </div>
@@ -684,7 +699,7 @@ function AboutPane() {
     <div className="form">
       <div>
         <h3>Haizhu Infinity Canvas</h3>
-        <div className="muted">面向图像与视频创作者的无限画布。当前版本 v1.0.0-rc.26。</div>
+        <div className="muted">面向图像与视频创作者的无限画布。当前版本 v1.0.0-rc.27。</div>
       </div>
       <div className="field"><span>诊断包（反馈问题时附上）</span>
         <div className="status-line">
@@ -740,13 +755,15 @@ export function Settings() {
   const panelRef = useRef<HTMLDivElement>(null)
   useEffect(() => { enterOverlay(panelRef.current, backRef.current) }, [])
   const accounts = useStore((s) => s.accounts)
+  const edition = useStore((s) => s.edition)
+  const allowAgentAccess = useStore((s) => s.allowAgentAccess)
   // signed-in deployments have accounts instead of the shared access token
   const TABS: { id: Tab; label: string; Icon: typeof Cpu }[] = [
-    { id: 'profiles', label: '模型档案', Icon: Cpu },
-    { id: 'skills', label: 'Skill', Icon: Clapperboard },
+    { id: 'profiles', label: edition === 'commercial' ? '平台模型' : '模型档案', Icon: Cpu },
+    { id: 'skills', label: edition === 'commercial' ? '预置 Skill' : 'Skill', Icon: Clapperboard },
     { id: 'appearance', label: '外观与动效', Icon: Palette },
     accounts ? { id: 'account', label: '账号', Icon: CircleUser } : { id: 'access', label: '访问口令', Icon: KeyRound },
-    { id: 'agent', label: 'Agent 接入', Icon: Bot },
+    ...(edition === 'open' || allowAgentAccess ? [{ id: 'agent' as Tab, label: 'Agent 接入', Icon: Bot }] : []),
     { id: 'about', label: '关于', Icon: Boxes },
   ]
   return (

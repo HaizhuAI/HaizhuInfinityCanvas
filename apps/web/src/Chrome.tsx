@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { NodeToolbar, Position, useReactFlow, useViewport } from '@xyflow/react'
+import { NodeToolbar, Position, useReactFlow, useStore as useFlowStore } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter,
-  Blocks, BookMarked, Camera, Contact, Expand, Move, ZoomIn, SquarePen, Grid3x3, Grip, Group, Hand, LayoutGrid, Magnet, Map as MapIcon, MousePointer2, ChevronLeft, ChevronRight, Download, Images, LayoutDashboard, Maximize, Minus, Plus, Redo2, Settings as SettingsIcon, Square, Undo2, X,
+  Blocks, BookMarked, Camera, Contact, Expand, FolderArchive, Move, ZoomIn, SquarePen, Grid3x3, Grip, Group, Hand, LayoutGrid, Magnet, Map as MapIcon, MousePointer2, ChevronLeft, ChevronRight, Download, Images, LayoutDashboard, Maximize, Minus, Plus, Redo2, Settings as SettingsIcon, Square, Undo2, X,
 } from 'lucide-react'
 import { isGroup, type ArrangeKind, type NodeOutputs } from '@hzc/core'
 import { redo, undo } from './history'
@@ -17,7 +17,7 @@ export function Rail() {
   const panel = useStore((s) => s.leftPanel)
   const setPanel = useStore((s) => s.setLeftPanel)
   const openSettings = useStore((s) => s.setSettingsOpen)
-  const btn = (id: 'library' | 'assets' | 'prompts', label: string, Icon: typeof Blocks) => (
+  const btn = (id: 'library' | 'assets' | 'prompts' | 'packs', label: string, Icon: typeof Blocks) => (
     <button className={`rail-btn${panel === id ? ' on' : ''}`} aria-label={label} aria-pressed={panel === id} data-testid={`rail-${id}`}
       onClick={() => setPanel(panel === id ? null : id)}>
       <Icon aria-hidden="true" /><span className="tip" aria-hidden="true">{label}</span>
@@ -35,6 +35,7 @@ export function Rail() {
       {btn('library', '组件库', Blocks)}
       {btn('assets', '素材库', Images)}
       {btn('prompts', '提示词库', BookMarked)}
+      {btn('packs', '素材包', FolderArchive)}
       <button className="rail-btn" aria-label="角色工坊" onClick={() => openCharacterStudio()} disabled={!hasProject} data-testid="rail-character-studio">
         <Contact aria-hidden="true" /><span className="tip" aria-hidden="true">角色工坊</span>
       </button>
@@ -112,7 +113,7 @@ const GRID_LABEL = { lines: '网格线', dots: '点阵', none: '无网格' } as 
 /** Floating zoom / fit / quick-add bar (replaces React Flow's default controls). */
 export function FloatingToolbar() {
   const { zoomIn, zoomOut, fitView, zoomTo } = useReactFlow()
-  const { zoom } = useViewport()
+  const zoomPct = useFlowStore((s) => Math.round(s.transform[2] * 100))
   const openPalette = useStore((s) => s.openPalette)
   const canUndo = useStore((s) => s.canUndo)
   const canRedo = useStore((s) => s.canRedo)
@@ -145,7 +146,7 @@ export function FloatingToolbar() {
       <button className="btn ghost sm icon" onClick={() => redo()} disabled={!canRedo} aria-label="重做" title={`重做（${MOD} Shift Z）`} data-testid="redo"><Redo2 /></button>
       <span className="sep" />
       <button className="btn ghost sm icon" onClick={() => void zoomOut({ duration: 160 })} aria-label="缩小"><Minus /></button>
-      <button className="zoom-label" onClick={() => void zoomTo(1, { duration: 200 })} title="恢复 100%" aria-label={`当前缩放 ${Math.round(zoom * 100)}%，点击恢复 100%`}>{Math.round(zoom * 100)}%</button>
+      <button className="zoom-label" onClick={() => void zoomTo(1, { duration: 200 })} title="恢复 100%" aria-label={`当前缩放 ${zoomPct}%，点击恢复 100%`}>{zoomPct}%</button>
       <button className="btn ghost sm icon" onClick={() => void zoomIn({ duration: 160 })} aria-label="放大"><Plus /></button>
       <span className="sep" />
       <button className="btn ghost sm icon" onClick={() => void fitView({ padding: 0.2, maxZoom: 1, duration: 300 })} aria-label="适应画布" title="适应画布（Shift 1）" data-testid="fit-view"><Maximize /></button>

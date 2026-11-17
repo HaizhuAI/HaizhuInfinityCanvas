@@ -39,6 +39,7 @@ beforeAll(async () => {
   })
   await mock.listen({ port: 0, host: '127.0.0.1' })
   M = `http://127.0.0.1:${(mock.server.address() as { port: number }).port}`
+  await fetch(`${M}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'warmup', messages: [{ content: 'hi' }] }) })
 })
 afterAll(async () => { await mock.close() })
 

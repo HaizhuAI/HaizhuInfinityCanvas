@@ -1,0 +1,32 @@
+services:
+  haizhu-canvas-open:
+    build:
+      context: ../..
+      dockerfile: deploy/server-open/Dockerfile
+    image: ghcr.io/haizhuai/haizhu-infinity-canvas:1.0.0-rc.27
+    ports:
+      - "${PORT:-8787}:8787"
+    environment:
+      HZC_TOKEN: ${HZC_TOKEN:-}
+      HZC_ACCOUNTS: ${HZC_ACCOUNTS:-0}
+      HZC_SIGNUP: ${HZC_SIGNUP:-open}
+      HZC_USER_QUOTA_MB: ${HZC_USER_QUOTA_MB:-4096}
+      HZC_SECURE_COOKIES: ${HZC_SECURE_COOKIES:-0}
+      HZC_ADMIN_EMAILS: ${HZC_ADMIN_EMAILS:-}
+      HZC_BLOCK_PRIVATE_NETWORK: ${HZC_BLOCK_PRIVATE_NETWORK:-1}
+      HZC_ALLOWED_HOSTS: ${HZC_ALLOWED_HOSTS:-}
+      HZC_HSTS: ${HZC_HSTS:-0}
+      HZC_TRUST_PROXY: ${HZC_TRUST_PROXY:-0}
+    volumes:
+      - hzc-open-data:/data
+    restart: unless-stopped
+    stop_grace_period: 20s
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  hzc-open-data:

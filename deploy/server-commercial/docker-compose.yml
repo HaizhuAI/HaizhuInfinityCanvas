@@ -1,0 +1,45 @@
+services:
+  haizhu-canvas-commercial:
+    build:
+      context: ../..
+      dockerfile: deploy/server-commercial/Dockerfile
+    image: ghcr.io/haizhuai/haizhu-infinity-canvas-commercial:1.0.0-rc.27
+    ports:
+      - "${PORT:-8787}:8787"
+    environment:
+      # 商业版强制开启多租户账号登录
+      HZC_ACCOUNTS: "1"
+      # 必填：公网访问域名白名单（逗号分隔，例如 studio.example.com）
+      HZC_ALLOWED_HOSTS: ${HZC_ALLOWED_HOSTS:?请在 .env 中配置 HZC_ALLOWED_HOSTS}
+      # 管理员邮箱（逗号分隔，登录后可访问 /admin 企业管理后台）
+      HZC_ADMIN_EMAILS: ${HZC_ADMIN_EMAILS:-}
+      # open（开放注册） | closed（仅管理员后台开通账号）
+      HZC_SIGNUP: ${HZC_SIGNUP:-open}
+      # 新注册账号初始赠送算力积分
+      HZC_SIGNUP_BONUS_CREDITS: ${HZC_SIGNUP_BONUS_CREDITS:-50}
+      # 第三方支付回调 HMAC-SHA256 签名密钥（POST /api/webhooks/payment）
+      HZC_PAYMENT_WEBHOOK_SECRET: ${HZC_PAYMENT_WEBHOOK_SECRET:-}
+      # 单用户存储配额（MB）
+      HZC_USER_QUOTA_MB: ${HZC_USER_QUOTA_MB:-4096}
+      # HTTPS 反代安全配置
+      HZC_SECURE_COOKIES: ${HZC_SECURE_COOKIES:-0}
+      HZC_TRUST_PROXY: ${HZC_TRUST_PROXY:-0}
+      HZC_HSTS: ${HZC_HSTS:-0}
+      HZC_BLOCK_PRIVATE_NETWORK: ${HZC_BLOCK_PRIVATE_NETWORK:-1}
+      # 可选：密码重置邮件 SMTP
+      HZC_SMTP_URL: ${HZC_SMTP_URL:-}
+      HZC_MAIL_FROM: ${HZC_MAIL_FROM:-}
+      HZC_PUBLIC_URL: ${HZC_PUBLIC_URL:-}
+    volumes:
+      - hzc-commercial-data:/data
+    restart: unless-stopped
+    stop_grace_period: 20s
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  hzc-commercial-data:

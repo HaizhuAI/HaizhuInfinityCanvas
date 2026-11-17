@@ -300,7 +300,8 @@ a.btn { text-decoration: none; }
 .canvas.far .node { box-shadow: none; transition: none; background: color-mix(in srgb, var(--c) 14%, var(--surface)); border-color: color-mix(in srgb, var(--c) 45%, transparent); }
 .canvas.far .node.selected { border-color: var(--accent); }
 .canvas.far .node .nbody > :not(.mwrap):not(.nmedia):not(.frame), .canvas.far .node .ports .dot,
-.canvas.far .node .nsub, .canvas.far .node .pill, .canvas.far .node .nrun { visibility: hidden; }
+.canvas.far .node .nsub, .canvas.far .node .pill, .canvas.far .node .nrun { visibility: hidden; pointer-events: none; }
+.canvas.far .node .nbody { pointer-events: none; }
 .canvas.far .node .ports .port { color: transparent; } /* handles stay usable */
 .node-head { display: flex; align-items: center; gap: 9px; padding: 10px 10px 8px 12px; }
 .nico { width: 18px; height: 18px; display: grid; place-items: center; color: var(--c); flex: none; }

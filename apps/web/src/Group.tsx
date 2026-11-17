@@ -43,4 +43,4 @@ export const GroupNode = memo(function GroupNode({ id, data, selected }: NodePro
       </div>
     </div>
   )
-})
+}, (prev, next) => prev.id === next.id && prev.data === next.data && prev.selected === next.selected)

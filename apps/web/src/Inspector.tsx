@@ -15,6 +15,7 @@ import { VOICE_HINT } from './presets'
 import { PromptOptimizer } from './PromptOptimizer'
 
 const SPEEDS = [0.8, 0.9, 1, 1.1, 1.25, 1.5]
+const ZERO_POS = { x: 0, y: 0 }
 /** node types that have a parameters section */
 const HAS_PARAMS = new Set(['image-gen', 'video-gen', 'tts', 'director', 'image-reverse', 'video-reverse', 'export', 'vlm', 'llm'])
 const EXPORT_SIZES: [string, string][] = [['', '跟随第一个片段'], ['1920x1080', '1080p 横屏 16:9'], ['1080x1920', '1080p 竖屏 9:16'], ['1080x1080', '1080 方形 1:1'], ['1280x720', '720p 横屏']]
@@ -310,7 +311,11 @@ const fmtTime = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString() : '�
 export function Inspector({ onClose }: { onClose: () => void }) {
   // shallow-compared id list: a fresh array per read would loop forever under zustand v5
   const selectedIds = useStore(useShallow((s) => s.nodes.filter((n) => n.selected).map((n) => n.id)))
-  const node = useStore((s) => (selectedIds.length === 1 ? s.nodes.find((n) => n.id === selectedIds[0]) : undefined))
+  const node = useStore(useShallow((s) => {
+    if (selectedIds.length !== 1) return undefined
+    const n = s.nodes.find((x) => x.id === selectedIds[0])
+    return n ? ({ id: n.id, type: n.type, data: n.data, position: ZERO_POS } as CanvasNode) : undefined
+  }))
   const selected = selectedIds
   const runState = useStore((s) => (node ? s.runStates[node.id] : undefined))
   const running = useStore((s) => s.runId !== null)

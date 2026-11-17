@@ -1,8 +1,11 @@
 {
   "name": "@hzc/server",
-  "version": "1.0.0-rc.26",
+  "version": "1.0.0-rc.27",
   "private": true,
   "type": "module",
+  "exports": {
+    ".": "./src/exports.ts"
+  },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsup",

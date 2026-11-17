@@ -4,6 +4,18 @@ Release notes in English. The Chinese notes are in [CHANGELOG.md](./CHANGELOG.md
 
 From 1.0.0-rc.9 on, every entry is a full translation of the Chinese one. Earlier versions are summarised under [Earlier versions](#earlier-versions-summary).
 
+## [1.0.0-rc.27] — 2026-11-18 (release candidate)
+
+### Added
+- **Physically split dual server editions (Open Self-Hosted vs Enterprise Commercial Closed)**:
+  - **Open Self-Hosted Server (`apps/server` / `deploy/server-open/`)**: Identical in openness to the Desktop edition — creators freely bring their own upstream API keys (encrypted locally with AES-256-GCM), import and export `.hzpack` Asset Packs, install custom `SKILL.md` skills, and connect external AI Agents (Claude Code, Cursor, Codex) over MCP.
+  - **Enterprise Commercial Closed Server (`apps/server-commercial` / `deploy/server-commercial/`)**: Physically separate server package and build bundle with mandatory account sign-in and sealed platform-managed API keys (`platform.sqlite`, upstream endpoints and keys never exposed to end users). Includes an atomic **credit wallet & immutable ledger** (pre-call credit hold for uncached executions, HTTP `402` insufficient-balance guard, and automatic `run_refund` on failed/cancelled/skipped calls), **batch recharge redeem codes**, an idempotent **HMAC-SHA256 payment webhook (`POST /api/webhooks/payment`)**, and a full multi-tab **`/admin` enterprise console** (overview & signup bonus policy, user credit adjustments, platform model key pool with connection test & JSON import, redeem code issuance, and platform-preset Asset Packs & Skills).
+- **Standalone Image & Video Creation Workbenches + one-click Send to Canvas**: Added a global top-bar switcher (`无限画布 | 生图工作台 | 视频工作台`; Commercial edition lands on the Image Workbench by default, while Desktop and Open Server land on the Infinite Canvas). Supports model selection, aspect ratios, 1–4 variations, model-aware prompt optimization, text-to-video / first-last-frame / multi-reference video modes, adaptive durations/resolutions/native audio, and `@subject` references from both the canvas and installed Asset Packs. Every generated item can be sent to the current canvas or a new canvas in one click with cached outputs pre-populated so downstream shot splitting, timeline editing, and comparison incur zero duplicate API charges.
+- **Portable Asset Packs (`.hzpack`) & MCP integration**: Added `.hzpack` (ZIP archive or JSON manifest) import, one-click export from the active canvas, two built-in starter packs, a dedicated Asset Packs rail panel, and the `asset_packs` MCP tool (`list` / `inspect` / `place_subject` / `export_current_canvas`, 26 MCP tools total).
+
+### Changed
+- **Canvas 60fps fluidity & bundle code-splitting**: Wrapped `HzcNode` in `React.memo`, eliminated per-frame `s.nodes.find` lookups in `MediaView` and $O(N^2)$ scans in `SubjectBody`, stabilized `App.tsx` edge memoization across node drags and prompt typing, lowered `onlyRenderVisibleElements` viewport culling threshold from 80 to 24 nodes, and configured Vite `manualChunks` plus `React.lazy` modals — cutting the initial `index.js` bundle from 858 kB down to 315 kB (-63%).
+
 ## [1.0.0-rc.26] — 2026-11-18 (release candidate)
 
 ### Added

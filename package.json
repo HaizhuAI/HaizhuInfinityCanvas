@@ -1,6 +1,6 @@
 {
   "name": "haizhu-infinity-canvas",
-  "version": "1.0.0-rc.26",
+  "version": "1.0.0-rc.27",
   "private": true,
   "description": "Haizhu Infinity Canvas - creative agent workshop on an infinite canvas",
   "packageManager": "pnpm@10.28.0",
@@ -9,8 +9,9 @@
   },
   "scripts": {
     "dev": "pnpm -r --parallel --filter @hzc/server --filter @hzc/web dev",
-    "build": "pnpm --filter @hzc/core build && pnpm --filter @hzc/web build && pnpm --filter @hzc/server build",
+    "build": "pnpm --filter @hzc/core build && pnpm --filter @hzc/web build && pnpm --filter @hzc/server build && pnpm --filter @hzc/server-commercial build",
     "start": "node apps/server/dist/index.mjs",
+    "start:commercial": "node apps/server-commercial/dist/index.mjs",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "desktop:dev": "pnpm build && pnpm --filter @hzc/desktop start",

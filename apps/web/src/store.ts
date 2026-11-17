@@ -9,9 +9,9 @@ import {
   type CharacterCanvasInput, type CharacterSplitPresetId, type RefLook, addCompareVariants, checkConnection,
   dissolveCompare, groupMembers, isGroup, mergeGraphs, pickCompareWinner, same, type Shot, type Estimate,
   type GraphEdge, type GraphNode, type ModelKind, type ModelProfilePublic, type NodeRunState, type NodeVersion,
-  type ProjectGraph, type ResultTag, withCharacterAnchor,
+  type ProjectGraph, type ResultTag, type ServerEdition, type AssetPackSummary, withCharacterAnchor,
 } from '@hzc/core'
-import { ApiError, CLIENT_ID, api, assetUrl, resultsZipUrl, type AgentChange, auth, markBooted, type ChangeEvent, type Me, type AssetMeta, type Plan, type ProjectSummary, type SavedPrompt, type SkillMeta } from './api'
+import { ApiError, CLIENT_ID, api, assetUrl, resultsZipUrl, type AgentChange, auth, markBooted, type ChangeEvent, type Me, type AssetMeta, type Plan, type ProjectSummary, type SavedPrompt, type SkillMeta, type WorkbenchItem } from './api'
 import { preflight } from './preflight'
 import { tidyLayout } from './layout'
 import { instantiate, saveMyTemplate, type MyTemplate } from './myTemplates'
@@ -152,7 +152,22 @@ export interface State {
   skills: SkillMeta[]
   assets: AssetMeta[]
   /** left panel shown next to the rail; null = collapsed */
-  leftPanel: 'library' | 'assets' | 'prompts' | null
+  leftPanel: 'library' | 'assets' | 'prompts' | 'packs' | null
+  /** server edition ('open' for Desktop & Open Self-Hosted; 'commercial' for Closed Enterprise SaaS) */
+  edition: ServerEdition
+  /** active workspace surface: Infinite Canvas, Image Studio Workbench, or Video Studio Workbench */
+  surface: 'canvas' | 'image' | 'video'
+  setSurface: (s: 'canvas' | 'image' | 'video') => void
+  packs: AssetPackSummary[]
+  canManagePacks: boolean
+  loadPacks: () => Promise<void>
+  workbenchItems: WorkbenchItem[]
+  loadWorkbench: () => Promise<void>
+  walletOpen: boolean
+  setWalletOpen: (o: boolean) => void
+  creditBalance: number | null
+  allowAgentAccess: boolean
+  refreshWallet: () => Promise<void>
   savedPrompts: SavedPrompt[]
   /** full-screen viewer; with `nodeId`, the node's kept versions can be browsed there */
   lightbox: { assetId: string; mime: string; name?: string; nodeId?: string } | null
@@ -338,6 +353,27 @@ export const useStore = create<State>((set, get) => ({
   skills: [], palette: { open: false }, assets: [], leftPanel: 'library', lightbox: null, savedPrompts: [],
   versionLists: {}, runNodeIds: [], rightTab: 'inspector', assistantTurns: [], assistantBusy: false,
   settingsIntent: null, account: null, accounts: false, ffmpegOk: null, maxParallel: 4, pendingCheck: null, focusRequest: null, compareSetup: null, compareView: null, shortcutsOpen: false, projectsOpen: false, historyOpen: false, reviewNode: null, agentChange: null, minimap: viewPref('minimap', true), snap: viewPref('snap', false), canvasTool: canvasToolPref(), gridStyle: gridStylePref(), wheelMode: wheelModePref(), canUndo: false, canRedo: false,
+  edition: 'open', surface: 'canvas', packs: [], canManagePacks: true, workbenchItems: [], walletOpen: false, creditBalance: null, allowAgentAccess: true,
+  setSurface: (surface) => {
+    set({ surface })
+    try { sessionStorage.setItem('hzc.surface', surface) } catch { /* ignore */ }
+  },
+  setWalletOpen: (walletOpen) => set({ walletOpen }),
+  async loadPacks() {
+    const r = await api.listPacks()
+    set({ packs: r.packs, canManagePacks: r.canManage })
+  },
+  async loadWorkbench() {
+    const r = await api.listWorkbenchItems(undefined, 80)
+    set({ workbenchItems: r.items })
+  },
+  async refreshWallet() {
+    if (get().edition !== 'commercial') return
+    try {
+      const w = await api.wallet()
+      set({ creditBalance: w.balance })
+    } catch { /* ignore */ }
+  },
 
   showToast: (text, opts) => {
     const t: Toast = { id: Date.now() + Math.random(), text, tone: opts?.tone, action: opts?.action }
@@ -900,9 +936,30 @@ export const useStore = create<State>((set, get) => ({
 
   async init() {
     void get().loadSkills().catch(() => undefined)
+    void get().loadPacks().catch(() => undefined)
+    void get().loadWorkbench().catch(() => undefined)
     void api.system().then((sys) => {
-      set({ ffmpegOk: sys.ffmpeg.ok, maxParallel: sys.maxParallel ?? 4, accounts: !!sys.accounts })
-      if (sys.accounts) void auth.me().then((account) => set({ account })).catch(() => undefined)
+      const edition: ServerEdition = sys.edition === 'commercial' ? 'commercial' : 'open'
+      let savedSurface: 'canvas' | 'image' | 'video' | null = null
+      try {
+        const raw = sessionStorage.getItem('hzc.surface')
+        if (raw === 'canvas' || raw === 'image' || raw === 'video') savedSurface = raw
+      } catch { /* ignore */ }
+      const defaultSurface: 'canvas' | 'image' | 'video' = edition === 'commercial' ? (savedSurface ?? 'image') : (savedSurface ?? 'canvas')
+      set({
+        edition,
+        surface: defaultSurface,
+        ffmpegOk: sys.ffmpeg.ok,
+        maxParallel: sys.maxParallel ?? 4,
+        accounts: !!sys.accounts,
+        creditBalance: sys.billing ? sys.billing.balance : null,
+        allowAgentAccess: sys.billing ? sys.billing.allowAgentAccess : true,
+      })
+      if (sys.accounts) {
+        void auth.me().then((account) => {
+          set({ account, ...(typeof account.credits === 'number' ? { creditBalance: account.credits } : {}) })
+        }).catch(() => undefined)
+      }
       // the database was damaged and replaced at startup: changes after that backup are missing
       if (sys.recovery) get().showToast(sys.recovery.restoredFrom ? '数据文件损坏，已自动从最近的备份恢复。详情见 设置 → 关于' : '数据文件损坏且没有可用备份，已用空数据启动。详情见 设置 → 关于', { tone: 'error', ms: 15_000, action: { label: '查看', run: () => get().openSettings({ tab: 'about' }) } })
     }).catch(() => undefined)
@@ -1076,6 +1133,11 @@ export const useStore = create<State>((set, get) => ({
       await get().followRun(runId)
     } catch (e) {
       set({ runId: null })
+      if (e instanceof ApiError && e.status === 402) {
+        get().showToast((e as Error).message.replace(/^402\s+/, ''), { tone: 'error', ms: 8000, action: { label: '积分充值', run: () => set({ walletOpen: true }) } })
+        void get().refreshWallet()
+        return
+      }
       get().showToast(`运行失败：${(e as Error).message}`)
     }
   },
@@ -1098,6 +1160,7 @@ export const useStore = create<State>((set, get) => ({
         })
         if (e.kind === 'run-end') {
           set({ runId: null })
+          if (get().edition === 'commercial') void get().refreshWallet()
           const [next, ...rest] = get().runQueue
           if (next) { set({ runQueue: rest }); setTimeout(() => void get().runNodes(next, false, { confirmed: true, checked: true }), 0) }
           if (e.status === 'error') {
@@ -1168,6 +1231,13 @@ export const useStore = create<State>((set, get) => ({
       delay = 1000
       const st = get()
       if (e.kind === 'projects') { void api.listProjects().then((projects) => set({ projects })).catch(() => undefined); return }
+      if (e.kind === 'packs') { void get().loadPacks().catch(() => undefined); return }
+      if (e.kind === 'workbench') {
+        void get().loadWorkbench().catch(() => undefined)
+        void get().loadAssets().catch(() => undefined)
+        if (st.edition === 'commercial') void get().refreshWallet()
+        return
+      }
       if (e.projectId !== st.projectId) { if (e.kind === 'project') void api.listProjects().then((projects) => set({ projects })).catch(() => undefined); return }
       // an agent's edit says what it changed; the top bar offers 定位 / 撤销 (instead of a bare notice)
       if (e.kind === 'project' && e.change) set({ agentChange: e.change })

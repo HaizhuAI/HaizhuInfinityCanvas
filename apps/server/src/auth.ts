@@ -29,6 +29,10 @@ export interface AuthConfig {
   defaultQuotaMb?: number
   /** true: cookies only over HTTPS; 'auto' (default): Secure when the request came over HTTPS */
   secureCookies?: boolean | 'auto'
+  publicRoutes?: string[]
+  onSignup?: (user: import('./accounts').User) => void
+  onDeleteUser?: (userId: string) => void
+  extraMe?: (user: import('./accounts').User) => Record<string, unknown>
 }
 
 const PUBLIC = new Set(['/api/health', '/api/auth/config', '/api/auth/signup', '/api/auth/login', '/api/auth/logout', '/api/auth/forgot', '/api/auth/reset'])
@@ -74,6 +78,7 @@ export function installAuth(app: FastifyInstance, cfg: AuthConfig) {
   const locked = (reply: FastifyReply, seconds: number, what: string) =>
     reply.code(429).header('retry-after', String(seconds)).send({ error: `${what}，请 ${Math.ceil(seconds / 60)} 分钟后再试` })
 
+  const publicSet = new Set([...PUBLIC, ...(cfg.publicRoutes ?? [])])
   app.addHook('onRequest', async (req, reply) => {
     const path = req.url.split('?')[0]!
     if (!path.startsWith('/api/')) return
@@ -83,11 +88,11 @@ export function installAuth(app: FastifyInstance, cfg: AuthConfig) {
       req.workspace = workspaces.get(user.id)
       return
     }
-    if (req.routeOptions?.url && PUBLIC.has(req.routeOptions.url)) return
+    if (req.routeOptions?.url && publicSet.has(req.routeOptions.url)) return
     return reply.code(401).send({ error: '请先登录', login: true })
   })
 
-  const me = (req: FastifyRequest) => ({ email: req.user!.email, createdAt: req.user!.createdAt, isAdmin: req.user!.isAdmin })
+  const me = (req: FastifyRequest) => ({ id: req.user!.id, email: req.user!.email, createdAt: req.user!.createdAt, isAdmin: req.user!.isAdmin, ...(cfg.extraMe ? cfg.extraMe(req.user!) : {}) })
 
   app.get('/api/auth/config', async () => {
     const mode = signupMode()
@@ -112,6 +117,7 @@ export function installAuth(app: FastifyInstance, cfg: AuthConfig) {
         return reply.code(403).send({ error: '邀请链接刚刚用完或已失效' })
       }
       if (adminEmails.has(user.email)) { accounts.setAdmin(user.id, true); user = accounts.getUser(user.id)! }
+      try { cfg.onSignup?.(user) } catch { /* bonus credit hook must not block signup */ }
       signups.fail(req.ip) // counts sign-ups, not failures
       setSession(req, reply, accounts.createSession(user.id, String(req.headers['user-agent'] ?? '')))
       return reply.code(201).send({ email: user.email, createdAt: user.createdAt, isAdmin: user.isAdmin })
@@ -212,6 +218,7 @@ export function installAuth(app: FastifyInstance, cfg: AuthConfig) {
       return reply.code(400).send({ error: '密码不正确' })
     }
     workspaces.remove(req.user!.id)
+    try { cfg.onDeleteUser?.(req.user!.id) } catch { /* ignore */ }
     accounts.deleteUser(req.user!.id)
     clearSession(req, reply)
     return reply.code(204).send()

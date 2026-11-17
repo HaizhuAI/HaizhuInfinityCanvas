@@ -30,17 +30,18 @@ export function initMotion() {
   gsap.defaults({ ease: 'power3.out', duration: 0.22 })
 }
 
-/** Elements mounted in the same frame enter as a short cascade (e.g. a template or a storyboard fan-out). */
+/** Elements mounted in the same frame enter as a short cascade (e.g. a template or a storyboard fan-out).
+ *  Skip tweening past 16 simultaneous mounts (e.g. zooming out a 300-node canvas) and avoid `scale` so
+ *  React Flow's ResizeObserver never measures transient mid-tween dimensions. */
 let batch = 0
 let batchFrame = 0
-function nextStagger() {
-  if (!batchFrame) batchFrame = requestAnimationFrame(() => { batch = 0; batchFrame = 0 })
-  return Math.min(batch++, 14) * 0.035
-}
 
 export function enterNode(el: Element | null) {
   if (!el || !enabled) return
-  gsap.fromTo(el, { opacity: 0, y: 8, scale: 0.985 }, { opacity: 1, y: 0, scale: 1, duration: 0.26, delay: nextStagger(), clearProps: 'transform,opacity' })
+  if (!batchFrame) batchFrame = requestAnimationFrame(() => { batch = 0; batchFrame = 0 })
+  const idx = batch++
+  if (idx >= 16) return
+  gsap.fromTo(el, { opacity: 0, y: 6 }, { opacity: 1, y: 0, duration: 0.2, delay: idx * 0.025, clearProps: 'transform,opacity' })
 }
 
 export function enterOverlay(panel: Element | null, backdrop?: Element | null) {

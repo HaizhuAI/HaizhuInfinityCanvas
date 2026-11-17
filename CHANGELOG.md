@@ -2,6 +2,18 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.0.0-rc.27] — 2026-11-18（候选版）
+
+### Added
+- **双服务端物理分包架构（开放自托管版 vs 企业商业封闭版）**：
+  - **开放自托管服务端（`apps/server` / `deploy/server-open/`）**：与桌面端完全同构，主打创作者自主导入任意上游 API 密钥（AES-256-GCM 本地加密）、自由导入与打包导出 `.hzpack` 素材包、自定义导入 `SKILL.md` 及通过 MCP 接入 Claude Code / Cursor / Codex 等 AI Agent 自动化编排。
+  - **企业商业封闭服务端（`apps/server-commercial` / `deploy/server-commercial/`）**：物理独立包目录与构建产物，强制多租户登录，完全隔离并隐藏上游 Endpoint 与 API Key（由 `platform.sqlite` 密封托管）；内置**算力积分账本**（调用前按非缓存实际调用数原子预扣积分、`402` 余额不足拦截、失败/取消/跳过自动 `run_refund` 退回）、**充值卡密（兑换码）签发与自助核销**、**HMAC-SHA256 第三方支付幂等回调（`POST /api/webhooks/payment`）**；配套全新多标签 `/admin` 企业运营后台（概览与注册赠分策略、用户调额、平台模型密钥池与批量导入、充值卡密中心、平台预置素材包与预置 Skill 管理）。
+- **独立「生图工作台」与「视频工作台」+ 一键送入画布**：顶栏新增全局视图秒切器（`无限画布 | 生图工作台 | 视频工作台`；商业版登录后默认进入生图工作台，桌面端与开放版默认进入无限画布）。支持选模型、比例、数量 1–4、按目标模型优化提示词、文生/首尾帧/多参考图视频模式、自适应时长/分辨率/原生音效及 `@角色` 素材包引用；任意工作台结果支持一键**「送入当前画布」**或**「新建画布精修」**，自动拼装上游参考节点与已填充缓存结果的生成节点，零重复扣费接续拆镜头、时间线与多模型对比。
+- **可移植素材包系统（`.hzpack`）与 MCP 工具扩展**：核心层与服务端新增 `.hzpack`（ZIP 归档或 JSON 清单）导入、当前画布打包导出、内置《短剧与漫剧核心预设包》《商业视觉与电商质感包》起步素材包及侧边栏「素材包」中心；MCP 新增第 26 个工具 `asset_packs`（`list` / `inspect` / `place_subject` / `export_current_canvas`）并同步更新导出的 Agent `SKILL.md`。
+
+### Changed
+- **画布交互流畅度与前端工程分包深度优化**：`HzcNode` 接入 `React.memo` 阻断拖拽与输入时的全画布重渲染；消除 `MediaView` 的全量节点查找与 `SubjectBody` 的 $O(N^2)$ 序号扫描；`App.tsx` 连线 `useMemo` 改为依赖节点类型签名而非位置/文本，画布视口裁剪阈值由 80 下调至 24；Vite 生产构建引入 `manualChunks` 与重型弹窗 `React.lazy` 按需加载，主入口包体积由 858 kB 降至 315 kB（缩减 63%）。
+
 ## [1.0.0-rc.26] — 2026-11-18（候选版）
 
 ### Added

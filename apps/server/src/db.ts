@@ -42,6 +42,48 @@ export const SNAPSHOT_BIG_DELETE = 5
 export const SNAPSHOT_KEEP = 30
 export const SNAPSHOT_KEEP_MANUAL = 20
 
+export interface WorkbenchItem {
+  id: string
+  kind: 'image' | 'video'
+  mode: 'text' | 'refs' | 'first-last'
+  status: 'running' | 'done' | 'error' | 'cancelled'
+  prompt: string
+  negativePrompt?: string
+  profileId?: string
+  profileName?: string
+  params: Record<string, unknown>
+  refs: {
+    firstFrame?: { assetId: string; mime: string; name?: string }
+    lastFrame?: { assetId: string; mime: string; name?: string }
+    references?: { assetId: string; mime: string; name?: string }[]
+  }
+  outputs: { assetId: string; mime: string }[]
+  error?: string
+  cost?: { amount: number; currency: string } | null
+  createdAt: string
+  updatedAt: string
+}
+
+function toWorkbenchItem(r: Record<string, unknown>): WorkbenchItem {
+  return {
+    id: String(r.id),
+    kind: r.kind === 'video' ? 'video' : 'image',
+    mode: r.mode === 'first-last' ? 'first-last' : r.mode === 'refs' ? 'refs' : 'text',
+    status: (['running', 'done', 'error', 'cancelled'].includes(String(r.status)) ? r.status : 'error') as WorkbenchItem['status'],
+    prompt: String(r.prompt ?? ''),
+    negativePrompt: r.negative_prompt ? String(r.negative_prompt) : undefined,
+    profileId: r.profile_id ? String(r.profile_id) : undefined,
+    profileName: r.profile_name ? String(r.profile_name) : undefined,
+    params: JSON.parse(String(r.params ?? '{}')) as Record<string, unknown>,
+    refs: JSON.parse(String(r.refs ?? '{}')) as WorkbenchItem['refs'],
+    outputs: JSON.parse(String(r.outputs ?? '[]')) as WorkbenchItem['outputs'],
+    error: r.error ? String(r.error) : undefined,
+    cost: r.cost ? (JSON.parse(String(r.cost)) as { amount: number; currency: string }) : null,
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+  }
+}
+
 export interface JobRow {
   id: string
   projectId: string
@@ -129,6 +171,15 @@ export class Store {
       CREATE TABLE IF NOT EXISTS result_tags (
         project_id TEXT NOT NULL, node_id TEXT NOT NULL, result_key TEXT NOT NULL, tag TEXT NOT NULL, updated_at TEXT NOT NULL,
         PRIMARY KEY (project_id, node_id, result_key)
+      );
+      CREATE TABLE IF NOT EXISTS workbench_items (
+        id TEXT PRIMARY KEY, kind TEXT NOT NULL, mode TEXT NOT NULL, status TEXT NOT NULL,
+        prompt TEXT NOT NULL, negative_prompt TEXT, profile_id TEXT, profile_name TEXT,
+        params TEXT NOT NULL, refs TEXT NOT NULL, outputs TEXT NOT NULL, error TEXT, cost TEXT,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS workbench_items_created ON workbench_items (created_at DESC);
+      SELECT 1 WHERE (1 = 1
       );
     `)
     // migrations for databases created by earlier betas
@@ -527,6 +578,74 @@ export class Store {
     this.db.prepare('DELETE FROM result_tags WHERE project_id = ?').run(id)
     this.db.prepare('DELETE FROM agent_changes WHERE project_id = ?').run(id)
     return this.db.prepare('DELETE FROM projects WHERE id = ?').run(id).changes > 0
+  }
+
+  // ---------- standalone creation workbench items (rc.27)
+  createWorkbenchItem(input: Omit<WorkbenchItem, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }): WorkbenchItem {
+    const id = input.id ?? randomUUID()
+    const now = new Date().toISOString()
+    this.db.prepare(
+      'INSERT INTO workbench_items (id, kind, mode, status, prompt, negative_prompt, profile_id, profile_name, params, refs, outputs, error, cost, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    ).run(
+      id,
+      input.kind,
+      input.mode,
+      input.status,
+      input.prompt,
+      input.negativePrompt ?? null,
+      input.profileId ?? null,
+      input.profileName ?? null,
+      JSON.stringify(input.params ?? {}),
+      JSON.stringify(input.refs ?? {}),
+      JSON.stringify(input.outputs ?? []),
+      input.error ?? null,
+      input.cost ? JSON.stringify(input.cost) : null,
+      now,
+      now,
+    )
+    return this.getWorkbenchItem(id)!
+  }
+
+  updateWorkbenchItem(
+    id: string,
+    patch: {
+      status?: WorkbenchItem['status']
+      outputs?: WorkbenchItem['outputs']
+      error?: string | null
+      cost?: WorkbenchItem['cost']
+    },
+  ): WorkbenchItem | undefined {
+    const cur = this.getWorkbenchItem(id)
+    if (!cur) return undefined
+    const now = new Date().toISOString()
+    this.db.prepare(
+      'UPDATE workbench_items SET status = ?, outputs = ?, error = ?, cost = ?, updated_at = ? WHERE id = ?',
+    ).run(
+      patch.status ?? cur.status,
+      JSON.stringify(patch.outputs ?? cur.outputs),
+      patch.error === undefined ? (cur.error ?? null) : patch.error,
+      patch.cost === undefined ? (cur.cost ? JSON.stringify(cur.cost) : null) : (patch.cost ? JSON.stringify(patch.cost) : null),
+      now,
+      id,
+    )
+    return this.getWorkbenchItem(id)
+  }
+
+  getWorkbenchItem(id: string): WorkbenchItem | undefined {
+    const r = this.db.prepare('SELECT * FROM workbench_items WHERE id = ?').get(id) as Record<string, unknown> | undefined
+    return r ? toWorkbenchItem(r) : undefined
+  }
+
+  listWorkbenchItems(kind?: 'image' | 'video', limit = 60): WorkbenchItem[] {
+    const cap = Math.min(200, Math.max(1, limit))
+    const rows = (kind
+      ? this.db.prepare('SELECT * FROM workbench_items WHERE kind = ? ORDER BY created_at DESC LIMIT ?').all(kind, cap)
+      : this.db.prepare('SELECT * FROM workbench_items ORDER BY created_at DESC LIMIT ?').all(cap)) as Record<string, unknown>[]
+    return rows.map(toWorkbenchItem)
+  }
+
+  deleteWorkbenchItem(id: string): boolean {
+    return this.db.prepare('DELETE FROM workbench_items WHERE id = ?').run(id).changes > 0
   }
 
   /** consistent copy of the whole database into a new file (which must not exist yet) */

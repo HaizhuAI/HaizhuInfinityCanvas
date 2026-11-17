@@ -7,8 +7,6 @@ import react from '@vitejs/plugin-react'
 /**
  * Writes a .br and a .gz next to every text asset of the build, so the server can send the UI
  * compressed without compressing on each request (it serves them with `preCompressed`).
- * The UI is ~750 kB uncompressed and ~200 kB compressed, which matters when the WebUI is opened over
- * a network rather than from this computer.
  */
 function precompress(): Plugin {
   const TEXT = /\.(?:js|css|html|svg|json|txt|map)$/
@@ -32,5 +30,19 @@ function precompress(): Plugin {
 export default defineConfig({
   plugins: [react(), precompress()],
   server: { port: 5173, proxy: { '/api': 'http://127.0.0.1:8787' } },
-  build: { outDir: 'dist', sourcemap: true },
+  build: {
+    outDir: 'dist',
+    sourcemap: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/@xyflow')) return 'vendor-xyflow'
+          if (id.includes('node_modules/react') || id.includes('node_modules/scheduler') || id.includes('node_modules/zustand')) return 'vendor-react'
+          if (id.includes('node_modules/lucide-react')) return 'vendor-icons'
+          if (id.includes('node_modules/gsap')) return 'vendor-motion'
+          return undefined
+        },
+      },
+    },
+  },
 })
