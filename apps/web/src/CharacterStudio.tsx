@@ -142,6 +142,11 @@ export function CharacterStudio({ profiles, preferredProfileId, referencedAssets
     requestAnimationFrame(() => target.current?.focus())
   }
 
+  function handleEscape() {
+    if (confirmClose) dismissConfirmation()
+    else requestClose()
+  }
+
   async function importFiles(files: File[]) {
     if (!files.length || busyRef.current) return
     busyRef.current = true
@@ -247,8 +252,14 @@ export function CharacterStudio({ profiles, preferredProfileId, referencedAssets
 
   return (
     <dialog className="modal character-studio" role="dialog" ref={dialog} aria-labelledby={`${id}-heading`} data-testid="character-studio"
-      onCancel={(event) => { event.preventDefault(); if (confirmClose) dismissConfirmation(); else requestClose() }}
-      onKeyDown={(event) => event.stopPropagation()}
+      onCancel={(event) => { event.preventDefault(); handleEscape() }}
+      onKeyDown={(event) => {
+        event.stopPropagation()
+        if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+          event.preventDefault()
+          handleEscape()
+        }
+      }}
       onPaste={(event) => {
         event.stopPropagation()
         const files = Array.from(event.clipboardData.files)

@@ -37,7 +37,7 @@ import type { CharacterStudioSubmission } from './CharacterStudio'
 
 const CharacterStudio = lazy(() => import('./CharacterStudio').then(({ CharacterStudio }) => ({ default: CharacterStudio })))
 
-export const APP_VERSION = 'v1.0.0-rc.24'
+export const APP_VERSION = 'v1.0.0-rc.25'
 
 const nodeTypes = {
   ...Object.fromEntries(

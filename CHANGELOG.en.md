@@ -4,6 +4,11 @@ Release notes in English. The Chinese notes are in [CHANGELOG.md](./CHANGELOG.md
 
 From 1.0.0-rc.9 on, every entry is a full translation of the Chinese one. Earlier versions are summarised under [Earlier versions](#earlier-versions-summary).
 
+## [1.0.0-rc.25] — 2026-11-17 (release candidate)
+
+### Fixed
+- **Character Studio**: Fixed a case where pressing Escape repeatedly could prevent the canvas from accepting keyboard or mouse input after dismissal. This release includes all Character Studio features from rc.24.
+
 ## [1.0.0-rc.24] — 2026-11-17 (release candidate)
 
 ### Added

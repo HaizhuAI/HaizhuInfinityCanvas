@@ -47,6 +47,23 @@ const api = async (method, url, body) => {
     await t('character-reference').waitFor()
     assert.equal(await t('character-name').inputValue(), '林 星澜')
     assert.match(await t('character-description').inputValue(), /银灰长发与冰蓝夹克/)
+
+    // Repeated Escape must still go through the draft confirmation; the browser must not
+    // close the native dialog while the application still considers the studio open.
+    const studio = t('character-studio')
+    const discardDraft = studio.getByRole('button', { name: '放弃编辑并关闭' })
+    await t('character-name').focus()
+    await page.keyboard.press('Escape')
+    await discardDraft.waitFor({ state: 'visible' })
+    await page.keyboard.press('Escape')
+    await discardDraft.waitFor({ state: 'hidden' })
+    await t('character-name').focus()
+    await page.keyboard.press('Escape')
+    await discardDraft.waitFor({ state: 'visible' })
+    assert.equal(await studio.evaluate((dialog) => dialog.open), true)
+    await studio.getByRole('button', { name: '继续编辑' }).click()
+    assert.equal(await t('character-name').inputValue(), '林 星澜')
+
     await t('character-template-sci-fi').check()
     await t('character-output-turnaround').uncheck()
     await t('character-output-expressions').uncheck()
@@ -76,7 +93,7 @@ const api = async (method, url, body) => {
     // Text-only duplicate names get separate @handles. The new anchor runs by itself, then becomes
     // the reference for both the project subject and the requested view, even after a reload.
     await page.keyboard.press('/')
-    await t('palette-input').fill('角色卡')
+    await t('palette-input').fill('角色工坊')
     await t('palette-item-import:character').click()
     await t('character-name').fill('林 星澜')
     await t('character-description').fill('黑色短发、橙色夹克')

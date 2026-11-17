@@ -2,6 +2,11 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.0.0-rc.25] — 2026-11-17（候选版）
+
+### Fixed
+- **角色工坊**：修复连续按 Esc 取消和退出时，画布可能无法再次接收键盘或鼠标操作的问题。角色卡和生图功能沿用 rc.24。
+
 ## [1.0.0-rc.24] — 2026-11-17（候选版）
 
 ### Added
