@@ -15,7 +15,7 @@
 
 <p align="center"><img src="docs/images/pipeline.webp" alt="画布上的一条完整流程：参考图反推、出图、生成视频和配音，右侧是所选节点的属性" width="100%"></p>
 
-- 当前版本：**v1.0.0-rc.25**（候选版，在 [Releases](https://github.com/HaizhuAI/HaizhuInfinityCanvas/releases) 标为 Pre-release）
+- 当前版本：**v1.0.0-rc.26**（候选版，在 [Releases](https://github.com/HaizhuAI/HaizhuInfinityCanvas/releases) 标为 Pre-release）
 - 源码状态：**公开仓库（源码可见）**，但尚未授予开源许可，保留所有权利（见 [LICENSE](./LICENSE)）
 - 目标平台：网页版（浏览器 / Docker，可开启注册登录部署成多人网站）· Windows 桌面版 · macOS 桌面版（Apple 芯片 / Intel）· Linux 桌面版（x64 / arm64）
 

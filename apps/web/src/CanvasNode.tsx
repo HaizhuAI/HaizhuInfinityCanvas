@@ -1,8 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Handle, Position, useReactFlow, type NodeProps } from '@xyflow/react'
-import { ArrowLeftRight, Ban, Film, Images, ScrollText, Star, Tags, Check, CircleCheck, CircleExclamationPoint, Clock, Copy, Download, Expand, FileArchive, GripVertical, Image as ImageIcon, Info, LayoutGrid, Play, Plus, Scissors, StepForward, WandSparkles, Table2, TriangleExclamationPoint, Upload, Video, X } from 'lucide-react'
+import { ArrowLeftRight, Ban, Contact, Film, Grid3x3, Images, ScrollText, Star, Tags, Check, CircleCheck, CircleExclamationPoint, Clock, Copy, Download, Expand, FileArchive, GripVertical, Image as ImageIcon, Info, LayoutGrid, Play, Plus, Scissors, StepForward, WandSparkles, Table2, TriangleExclamationPoint, Upload, Video, X } from 'lucide-react'
 import { DND_MIME, readDrag, startDrag } from './dnd'
-import { BATCH_PORT, batchContents, variationCount, MAX_SUBJECT_IMAGES, NODE_TYPE_MAP, REF_LOOK_LABEL, REF_LOOKS, SUBJECT_KIND_LABEL, SUBJECT_KINDS, type RefLook, type ModelKind, type NodeStatus, type PortValue, type Shot, type SubjectKind } from '@hzc/core'
+import {
+  BATCH_PORT, batchContents, CHARACTER_SPLIT_PRESETS, isCharacterSplitPreset, variationCount,
+  MAX_SUBJECT_IMAGES, NODE_TYPE_MAP, REF_LOOK_LABEL, REF_LOOKS, SUBJECT_KIND_LABEL, SUBJECT_KINDS,
+  type CharacterSplitPresetId, type RefLook, type ModelKind, type NodeStatus, type PortValue, type Shot, type SubjectKind,
+} from '@hzc/core'
 import { api, assetUrl } from './api'
 import { ASPECT_CSS, CATEGORY_COLOR, KIND_LABEL, NODE_ICON, PORT_COLOR, PORT_LABEL } from './icons'
 import { enterNode, successPulse } from './motion'
@@ -79,12 +83,35 @@ function MediaView({ v, name, nodeId, onPick, canContinue }: { v: MediaValue; na
   const continueFrom = useStore((s) => s.continueFromLastFrame)
   const splitting = useStore((s) => s.splitting)
   const busy = useStore((s) => s.runId !== null)
+  const splitPreset = useStore((s) => {
+    const raw = nodeId ? s.nodes.find((n) => n.id === nodeId)?.data.params?.characterSplitPreset : undefined
+    return isCharacterSplitPreset(raw) ? raw : undefined
+  })
+  const [splittingGrid, setSplittingGrid] = useState(false)
   const { hoverProps, videoProps } = useHoverPreview()
   const url = assetUrl(v.assetId)
   if (v.type === 'audio') return <div className="nmedia audio">{caption && <span className="bcap static" title={caption}>{caption}</span>}<audio className="nodrag" src={url} controls preload="metadata" data-testid="out-audio" /></div>
   const open = () => openLightbox({ assetId: v.assetId, mime: v.mime, name, nodeId })
   // drag the result onto the canvas (a new input node) or onto another media node
   const drag = (e: React.DragEvent) => { e.stopPropagation(); startDrag(e, { type: v.type, assetId: v.assetId, mime: v.mime, name: name ? `${name}（结果）` : undefined }) }
+  const runCharacterSplit = async (preset: CharacterSplitPresetId) => {
+    if (!nodeId || splittingGrid) return
+    setSplittingGrid(true)
+    const st = useStore.getState()
+    try {
+      const p = CHARACTER_SPLIT_PRESETS[preset]
+      const res = await st.gridSplit(nodeId, v.assetId, p.rows, p.cols, name, { preset })
+      st.showToast(
+        res.synced && res.handle
+          ? `已切分 ${res.count} 张单图节点，并自动补入 @${res.handle} 的 ${res.synced} 张参考图`
+          : `已切分 ${res.count} 张独立单图节点，可直接连线复用`,
+      )
+    } catch (e) {
+      st.showToast(`切分失败：${(e as Error).message}`, { tone: 'error' })
+    } finally {
+      setSplittingGrid(false)
+    }
+  }
   return (
     <div className="nmedia" onDoubleClick={open} {...(v.type === 'video' ? hoverProps : {})}>
       {v.type === 'image' ? <img className="media" src={url} alt={caption ?? name ?? '图片'} draggable={false} loading="lazy" decoding="async" /> : <video className="media nodrag" src={url} controls preload="metadata" playsInline {...videoProps} />}
@@ -94,6 +121,13 @@ function MediaView({ v, name, nodeId, onPick, canContinue }: { v: MediaValue; na
         <button className="btn xs icon nodrag" onClick={open} aria-label="全屏预览" title="全屏预览（双击也可）"><Expand /></button>
         {canContinue && v.type === 'video' && nodeId && (
           <button className="btn xs icon nodrag" onClick={() => void continueFrom(nodeId, v.assetId)} aria-label="从最后一帧接着生成" title="从最后一帧接着生成下一段" data-testid="continue-video"><StepForward /></button>
+        )}
+        {v.type === 'image' && nodeId && splitPreset && (
+          <button className="btn xs nodrag" disabled={splittingGrid} onClick={() => void runCharacterSplit(splitPreset)}
+            title={`${CHARACTER_SPLIT_PRESETS[splitPreset].actionLabel}：切成独立单图节点，并自动补入关联 @角色 的参考图槽位（本机完成，不调用模型）`}
+            data-testid="character-split">
+            <Grid3x3 />{splittingGrid ? '切分中…' : CHARACTER_SPLIT_PRESETS[splitPreset].actionLabel}
+          </button>
         )}
         {v.type === 'image' && nodeId && (
           <button className="btn xs icon nodrag" onClick={() => useStore.getState().openImageTools({ nodeId, assetId: v.assetId, mime: v.mime, name })} aria-label="图片工具"
@@ -312,6 +346,14 @@ function SubjectBody({ id, data }: { id: string; data: CanvasNodeData }) {
       </div>
       <textarea className="nodrag nowheel" rows={3} value={data.text ?? ''} onChange={(e) => setNodeData(id, { text: e.target.value })}
         placeholder="外貌、服装、材质、性格……会写进提到它的提示词" data-testid="subject-desc" />
+      {kind === 'character' && (
+        <button type="button" className="btn xs nodrag" style={{ width: '100%', justifyContent: 'center' }}
+          onClick={() => useStore.getState().openCharacterStudio({ subjectId: id })}
+          title="在角色工坊中编辑设定、导入角色卡，或继续补全三视图、表情与情绪资产"
+          data-testid="subject-character-studio">
+          <Contact />角色工坊 · 编辑与扩充
+        </button>
+      )}
       <RefSetBar id={id} kind={kind} named={!!name} />
       <div className="hint"><Info aria-hidden="true" /><span>在提示词里写 <code>@{name || '名字'}</code>：带上这段描述，支持参考图的模型还会收到这些图</span></div>
     </div>

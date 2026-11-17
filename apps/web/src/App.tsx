@@ -2,7 +2,7 @@ import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, use
 import { Background, BackgroundVariant, MiniMap, ReactFlow, SelectionMode, ReactFlowProvider, useReactFlow, useStore as useFlowStore, type Edge, type NodeMouseHandler, type OnConnectEnd, type OnNodeDrag } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { ArrowRight, Bot, Check, ChevronDown, Crosshair, Undo2, Download, FileUp, CircleStop, CloudCheck, History, Info, LoaderCircle, MessagesSquare, Package, PanelRightOpen, Play, Plus, TriangleExclamationPoint, Keyboard, LayoutGrid, Moon, Sun, X } from 'lucide-react'
-import { MAX_DOCUMENT_BYTES, NODE_TYPE_MAP, buildCharacterCanvas, characterHandle, decodeText, findFreeSpot, documentKind, documentTitle, groupMembers, isGroup, normalizeDocumentText, subjectsOf } from '@hzc/core'
+import { MAX_DOCUMENT_BYTES, NODE_TYPE_MAP, buildCharacterCanvas, characterHandle, decodeText, findFreeSpot, documentKind, documentTitle, groupMembers, isGroup, normalizeDocumentText, subjectOf, subjectsOf } from '@hzc/core'
 import { HzcNode, RUNNABLE } from './CanvasNode'
 import { Composer } from './Composer'
 import { StoryboardTable } from './StoryboardTable'
@@ -33,11 +33,11 @@ import { defaultProfileFor, frameSize, uid, useStore, type CanvasNode, type Stat
 import { useShallow } from 'zustand/react/shallow'
 import { api, bundleUrl } from './api'
 import type { ProjectGraph } from '@hzc/core'
-import type { CharacterStudioSubmission } from './CharacterStudio'
+import type { CharacterStudioExistingSubject, CharacterStudioSubmission } from './CharacterStudio'
 
 const CharacterStudio = lazy(() => import('./CharacterStudio').then(({ CharacterStudio }) => ({ default: CharacterStudio })))
 
-export const APP_VERSION = 'v1.0.0-rc.25'
+export const APP_VERSION = 'v1.0.0-rc.26'
 
 const nodeTypes = {
   ...Object.fromEntries(
@@ -559,14 +559,30 @@ function ProjectWorkspace({ inspector, setInspector }: { inspector: boolean; set
 
 function CharacterStudioOverlay() {
   const entry = useStore((s) => s.characterStudio)
-  return entry ? <Suspense fallback={null}><CharacterStudioBody at={entry.at} /></Suspense> : null
+  return entry ? <Suspense fallback={null}><CharacterStudioBody at={entry.at} subjectId={entry.subjectId} /></Suspense> : null
 }
 
-function CharacterStudioBody({ at }: { at?: CanvasNode['position'] }) {
+function CharacterStudioBody({ at, subjectId: initialSubjectId }: { at?: CanvasNode['position']; subjectId?: string }) {
   const { freeSpot } = useAddNode()
   const profiles = useStore((s) => s.profiles)
   const running = useStore((s) => !!(s.runId || s.pendingCheck || s.pendingRun))
   const [projectId] = useState(() => useStore.getState().projectId)
+  const [existingSubjects] = useState<CharacterStudioExistingSubject[]>(() => {
+    const s = useStore.getState()
+    return s.nodes.flatMap((n) => {
+      const sub = subjectOf({ id: n.id, type: n.type ?? '', data: n.data })
+      if (!sub || sub.kind !== 'character') return []
+      const rawLabel = (n.data.label ?? '').trim()
+      const displayName = rawLabel && rawLabel !== '主体' ? rawLabel.replace(/^@+/, '') : sub.name
+      return [{
+        id: sub.nodeId,
+        handle: sub.name,
+        name: displayName,
+        description: sub.description,
+        references: sub.images.map((im, i) => ({ assetId: im.assetId, mime: im.mime, name: `@${sub.name} 参考图 ${i + 1}` })),
+      }]
+    })
+  })
   const [references] = useState(() => {
     const s = useStore.getState()
     return s.nodes.flatMap((n) => {
@@ -581,6 +597,16 @@ function CharacterStudioBody({ at }: { at?: CanvasNode['position'] }) {
     if (!projectId || s.projectId !== projectId) throw new Error('画布已切换，请在当前画布里重新打开角色工坊。')
     if (run && (s.runId || s.pendingCheck || s.pendingRun)) throw new Error('画布正在运行。可先添加节点，或等这次运行结束。')
     if (run && !s.profiles.some((p) => p.kind === 'image' && p.id === input.profileId)) throw new Error('请选择可用的图片模型。')
+    if (input.subjectId) {
+      const expanded = s.expandCharacterSubject(input.subjectId, input, at)
+      s.closeCharacterStudio()
+      s.selectNode(input.subjectId)
+      s.showNodes([input.subjectId, ...expanded.addedIds])
+      if (input.references.length) void s.loadAssets().catch(() => {})
+      if (run && expanded.initialRun.length) void s.runNodes(expanded.initialRun)
+      else s.showToast(`已更新 @${expanded.handle}${expanded.outputCount ? ` 并添加 ${expanded.outputCount} 项角色资产` : ''}`)
+      return
+    }
     const names = new Set(subjectsOf({ nodes: s.nodes.map((n) => ({ ...n, type: n.type ?? '' })) }).map((n) => n.name))
     const handle = characterHandle(input.name, names)
     const { graph, subjectId, initialRun } = buildCharacterCanvas(input, handle, at ?? freeSpot(), uid)
@@ -596,7 +622,8 @@ function CharacterStudioBody({ at }: { at?: CanvasNode['position'] }) {
     else s.showToast(`已添加 @${handle}${input.outputs.length ? ` 和 ${input.outputs.length} 项角色资产` : ''}`)
   }
   const st = useStore.getState()
-  return <CharacterStudio profiles={profiles} preferredProfileId={defaultProfileFor('image-gen', profiles)} referencedAssets={references} running={running}
+  return <CharacterStudio profiles={profiles} preferredProfileId={defaultProfileFor('image-gen', profiles)}
+    referencedAssets={references} existingSubjects={existingSubjects} initialSubjectId={initialSubjectId} running={running}
     onClose={st.closeCharacterStudio} onOpenSettings={() => { st.closeCharacterStudio(); st.openSettings({ tab: 'profiles', addKind: 'image' }) }} onApply={onApply} />
 }
 

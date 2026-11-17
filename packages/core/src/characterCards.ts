@@ -20,9 +20,11 @@ const asDescription = (text: string) => text.slice(0, CHARACTER_DESCRIPTION_LIMI
 const record = (value: unknown): Record<string, unknown> | undefined =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 
-function readCharacterJson(text: string): CharacterCard {
-  let value: unknown
-  try { value = JSON.parse(text) } catch { throw new Error('角色卡 JSON 格式不正确，请检查文件或重新导出。') }
+export function parseCharacterJson(input: string | Record<string, unknown>): CharacterCard {
+  let value: unknown = input
+  if (typeof input === 'string') {
+    try { value = JSON.parse(input) } catch { throw new Error('角色卡 JSON 格式不正确，请检查文件或重新导出。') }
+  }
   const top = record(value)
   const spec = top?.spec
   const source = spec === 'chara_card_v3' ? 'v3' : spec === 'chara_card_v2' ? 'v2' : 'v1'
@@ -53,6 +55,13 @@ function readCharacterJson(text: string): CharacterCard {
     }),
   ].filter(Boolean).join('\n'))
   return { name, description, source }
+}
+
+export function parseCharacterText(rawText: string, fallbackName = '未命名角色'): CharacterCard {
+  const text = clean(rawText)
+  if (!text) throw new Error('角色卡没有内容，请添加至少一条角色设定。')
+  const first = text.match(/^[^\S\n]*(?:#+[^\S\n]*|[-*][^\S\n]+)?\**(?:角色名(?:称|字)?|人物(?:名称|姓名|名)|主角是|姓名|character[^\S\n]+name|name)\**[^\S\n]*[：:][^\S\n]*\**(.+?)\**[^\S\n]*$/im)?.[1]
+  return { name: asName(first) || asName(fallbackName) || '未命名角色', description: asDescription(text), source: 'text' }
 }
 
 const PNG_SIG = [137, 80, 78, 71, 13, 10, 26, 10]
@@ -122,7 +131,7 @@ function readPng(file: File, bytes: Uint8Array<ArrayBuffer>, name: string): Char
     if (!payload) continue
     try {
       const decoded = atob(utf8.decode(payload))
-      const card = readCharacterJson(utf8.decode(Uint8Array.from(decoded, c => c.charCodeAt(0))))
+      const card = parseCharacterJson(utf8.decode(Uint8Array.from(decoded, c => c.charCodeAt(0))))
       if (key === 'ccv3' && card.source !== 'v3') continue
       return { ...card, reference }
     } catch { /* An older, valid fallback chunk can still be imported. */ }
@@ -148,10 +157,8 @@ export async function parseCharacterCard(file: File): Promise<CharacterCard> {
   if (ext === 'json' || ext === 'txt' || ext === 'md' || ext === 'markdown') {
     if (file.size > MAX_TEXT_BYTES) throw new Error('角色卡文本文件不能超过 1 MB。')
     const text = clean(readText(new Uint8Array(await file.arrayBuffer())))
-    if (ext === 'json') return readCharacterJson(text)
-    if (!text) throw new Error('角色卡没有内容，请添加至少一条角色设定。')
-    const first = text.match(/^[^\S\n]*(?:#+[^\S\n]*|[-*][^\S\n]+)?\**(?:角色名(?:称|字)?|人物(?:名称|姓名|名)|主角是|姓名|character[^\S\n]+name|name)\**[^\S\n]*[：:][^\S\n]*\**(.+?)\**[^\S\n]*$/im)?.[1]
-    return { name: asName(first) || fallback, description: asDescription(text), source: 'text' }
+    if (ext === 'json') return parseCharacterJson(text)
+    return parseCharacterText(text, fallback)
   }
 
   if (!['png', 'apng', 'jpg', 'jpeg', 'webp'].includes(ext)) {
@@ -188,6 +195,40 @@ export const CHARACTER_OUTPUTS = [
   { id: 'details', label: '服装与材质', description: '服装拆分、配饰、面料、发妆和色板。' },
 ] as const
 export type CharacterOutputId = (typeof CHARACTER_OUTPUTS)[number]['id']
+
+/** Presets for slicing multi-panel character sheets into single-view reference nodes. */
+export const CHARACTER_SPLIT_PRESETS = {
+  turnaround: {
+    id: 'turnaround',
+    label: '三视图 1×3',
+    actionLabel: '切分三视图',
+    groupTitle: '三视图切分',
+    rows: 1,
+    cols: 3,
+    cells: ['正面全身', '侧面全身', '背面全身'],
+  },
+  expressions: {
+    id: 'expressions',
+    label: '六表情 2×3',
+    actionLabel: '切分表情',
+    groupTitle: '面部表情切分',
+    rows: 2,
+    cols: 3,
+    cells: ['表情 · 平静', '表情 · 温柔微笑', '表情 · 俏皮眨眼', '表情 · 认真专注', '表情 · 轻微惊讶', '表情 · 安静思考'],
+  },
+  emotions: {
+    id: 'emotions',
+    label: '六情绪 2×3',
+    actionLabel: '切分情绪',
+    groupTitle: '情绪演绎切分',
+    rows: 2,
+    cols: 3,
+    cells: ['情绪 · 从容', '情绪 · 喜悦', '情绪 · 担忧', '情绪 · 悲伤', '情绪 · 克制愤怒', '情绪 · 惊讶'],
+  },
+} as const
+export type CharacterSplitPresetId = keyof typeof CHARACTER_SPLIT_PRESETS
+export const isCharacterSplitPreset = (value: unknown): value is CharacterSplitPresetId =>
+  typeof value === 'string' && Object.prototype.hasOwnProperty.call(CHARACTER_SPLIT_PRESETS, value)
 
 const THREE_VIEWS = '从左到右依次为全身正面 0°、标准 90° 侧面、全身背面 180°。三者使用正交或长焦近似正交的视角，固定机位高度与人物尺度，头顶对齐、鞋底落在同一基线。全身从头发最高点到鞋底完整入镜，双臂自然下垂、双腿自然站立。侧面头部与身体同朝一侧，背面不露五官；服装接缝、发长及各配件的位置在正、侧、背面互相对应。'
 const SINGLE_BODY = '画幅 3:4，仅一张完整全身图。正交或长焦近似正交，从头发最高点到鞋底完整入镜，头顶和鞋底均留白。双臂自然下垂、双腿自然站立、人物居中，浅色无缝影棚背景，无文字。'

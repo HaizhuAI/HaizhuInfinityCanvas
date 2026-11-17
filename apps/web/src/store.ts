@@ -3,14 +3,20 @@ import {
   applyEdgeChanges, applyNodeChanges, addEdge,
   type Connection, type Edge, type EdgeChange, type Node, type NodeChange,
 } from '@xyflow/react'
-import { GROUP_TYPE, NODE_TYPE_MAP, MAX_SUBJECT_IMAGES, arrangeNodes, findFreeSpot, type ArrangeKind, gridCells, subjectOf, subjectRefViews, type RefLook, addCompareVariants, checkConnection, dissolveCompare, groupMembers, isGroup, mergeGraphs, pickCompareWinner, same, type Shot, type Estimate, type GraphEdge, type GraphNode, type ModelKind, type ModelProfilePublic, type NodeRunState, type NodeVersion, type ProjectGraph, type ResultTag } from '@hzc/core'
+import {
+  GROUP_TYPE, NODE_TYPE_MAP, MAX_SUBJECT_IMAGES, arrangeNodes, findFreeSpot, type ArrangeKind,
+  characterSplitCells, expandCharacterCanvas, isCharacterSplitPreset, placeSplitNodes, subjectOf, subjectRefViews,
+  type CharacterCanvasInput, type CharacterSplitPresetId, type RefLook, addCompareVariants, checkConnection,
+  dissolveCompare, groupMembers, isGroup, mergeGraphs, pickCompareWinner, same, type Shot, type Estimate,
+  type GraphEdge, type GraphNode, type ModelKind, type ModelProfilePublic, type NodeRunState, type NodeVersion,
+  type ProjectGraph, type ResultTag, withCharacterAnchor,
+} from '@hzc/core'
 import { ApiError, CLIENT_ID, api, assetUrl, resultsZipUrl, type AgentChange, auth, markBooted, type ChangeEvent, type Me, type AssetMeta, type Plan, type ProjectSummary, type SavedPrompt, type SkillMeta } from './api'
 import { preflight } from './preflight'
 import { tidyLayout } from './layout'
 import { instantiate, saveMyTemplate, type MyTemplate } from './myTemplates'
 import { canvasToolPref, gridStylePref, setCanvasPref, setViewPref, viewPref, wheelModePref, type CanvasTool, type GridStyle, type WheelMode } from './theme'
 import { clearDraft, readDraft, sameGraph, writeDraft } from './draft'
-import { withCharacterAnchor } from '@hzc/core'
 
 export type CanvasNodeData = { label?: string; profileId?: string; text?: string; params?: Record<string, unknown>; assetId?: string; mime?: string; /** multi-model comparison group */ compare?: string; /** group frames: their size */ size?: { w: number; h: number } }
 export type CanvasNode = Node<CanvasNodeData>
@@ -166,9 +172,10 @@ export interface State {
   runQueue: string[][]
   /** the bottom generate bar (always shown on an empty canvas; otherwise when opened, or once used) */
   composerOpen: boolean
-  characterStudio: { at?: { x: number; y: number } } | null
-  openCharacterStudio: (at?: { x: number; y: number }) => void
+  characterStudio: { at?: { x: number; y: number }; subjectId?: string } | null
+  openCharacterStudio: (target?: { x: number; y: number } | { at?: { x: number; y: number }; subjectId?: string }) => void
   closeCharacterStudio: () => void
+  expandCharacterSubject: (subjectId: string, input: CharacterCanvasInput, at?: { x: number; y: number }) => { handle: string; addedIds: string[]; initialRun: string[]; outputCount: number }
 
   init: () => Promise<void>
   loadProfiles: () => Promise<void>
@@ -296,8 +303,8 @@ export interface State {
   openImageTools: (t: State['imageTools']) => void
   /** an image-generation node beside `nodeId`, its picture wired in as the reference, then run (after the cost check) */
   imageVariant: (nodeId: string, prompt: string, label: string, aspect?: string) => string | undefined
-  /** cut a picture into rows × cols pictures, as image nodes in a group beside it */
-  gridSplit: (nodeId: string, assetId: string, rows: number, cols: number, name?: string) => Promise<number>
+  /** cut a picture into rows × cols pictures (or a character preset), as image nodes in a group beside it */
+  gridSplit: (nodeId: string, assetId: string, rows: number, cols: number, name?: string, opts?: { preset?: CharacterSplitPresetId; subjectId?: string }) => Promise<{ count: number; synced: number; handle?: string }>
   /** 拆镜头 (rc.20): the video on a node → keyframes, clips and its soundtrack beside it */
   splitShots: (nodeId: string) => Promise<void>
   splitting: string | null
@@ -421,8 +428,24 @@ export const useStore = create<State>((set, get) => ({
   dismissCheck: () => set({ pendingCheck: null }),
 
   characterStudio: null,
-  openCharacterStudio: (at) => { if (get().projectId) set({ characterStudio: { at } }) },
+  openCharacterStudio: (target) => {
+    if (!get().projectId) return
+    if (!target) { set({ characterStudio: {} }); return }
+    if ('x' in target && 'y' in target) { set({ characterStudio: { at: target } }); return }
+    set({ characterStudio: { at: target.at, subjectId: target.subjectId } })
+  },
   closeCharacterStudio: () => set({ characterStudio: null }),
+  expandCharacterSubject: (subjectId, input, at) => {
+    const st = get()
+    const expanded = expandCharacterCanvas(toGraph(st.nodes, st.edges), subjectId, input, at, uid)
+    set((s2) => ({ ...adoptGraph(expanded.graph, s2.nodes, s2.edges), saveState: 'dirty' }))
+    return {
+      handle: expanded.handle,
+      addedIds: expanded.addedNodes.map((n) => n.id),
+      initialRun: expanded.initialRun,
+      outputCount: expanded.outputNodes.length,
+    }
+  },
 
   bindUnbound: (kind, profileId) => {
     const { nodes, profiles } = get()
@@ -589,38 +612,49 @@ export const useStore = create<State>((set, get) => ({
     return id
   },
 
-  async gridSplit(nodeId, assetId, rows, cols, name) {
+  async gridSplit(nodeId, assetId, rows, cols, name, opts) {
     const src = get().nodes.find((n) => n.id === nodeId)
-    const cells = gridCells(rows, cols)
+    const autoPreset = opts?.preset ?? (isCharacterSplitPreset(src?.data.params?.characterSplitPreset) && !opts ? src.data.params.characterSplitPreset : undefined)
+    const linkedSubjectId = opts?.subjectId !== undefined
+      ? (opts.subjectId || undefined)
+      : (autoPreset && typeof src?.data.params?.characterSubjectId === 'string' ? src.data.params.characterSubjectId : undefined)
+    const subjectNode = linkedSubjectId ? get().nodes.find((n) => n.id === linkedSubjectId && n.type === 'subject') : undefined
+    const handle = typeof subjectNode?.data.params?.name === 'string' ? subjectNode.data.params.name.trim() || undefined : undefined
+    const plan = characterSplitCells(autoPreset ?? { rows, cols }, { handle, sourceLabel: name ?? src?.data.label })
+
     const img = new Image()
     img.src = assetUrl(assetId)
     await img.decode()
     const W = img.naturalWidth, H = img.naturalHeight
-    const files: { id: string; mime: string }[] = []
-    for (const c of cells) {
+    const items: { row: number; col: number; label: string; assetId: string; mime: string }[] = []
+    for (const c of plan.cells) {
       const sx = Math.round(c.x * W), sy = Math.round(c.y * H)
-      const sw = Math.round((c.x + c.w) * W) - sx, sh = Math.round((c.y + c.h) * H) - sy
+      const sw = Math.max(1, Math.round((c.x + c.w) * W) - sx), sh = Math.max(1, Math.round((c.y + c.h) * H) - sy)
       const canvas = document.createElement('canvas')
       canvas.width = sw; canvas.height = sh
       canvas.getContext('2d')!.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh)
       const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'))
       if (!blob) throw new Error('浏览器无法生成切分后的图片')
-      const a = await api.uploadAsset(new File([blob], `${name ?? '宫格'}-${c.row + 1}-${c.col + 1}.png`, { type: 'image/png' }))
-      files.push({ id: a.id, mime: a.mime })
+      const a = await api.uploadAsset(new File([blob], `${c.fileStem}.png`, { type: 'image/png' }))
+      items.push({ row: c.row, col: c.col, label: c.label, assetId: a.id, mime: a.mime })
     }
-    // the cells as a grid of image nodes in a frame, beside the picture
-    // an image node is ~320 wide with its picture capped at 300 tall, plus ~150 of title, button and ports
-    const COL = 360, PAD = 32, HEAD = 48
-    const rowH = Math.min(300, Math.round(300 * (H / rows) / (W / cols))) + 150 + 40
-    const r = Math.max(...cells.map((c) => c.row)) + 1, cc = Math.max(...cells.map((c) => c.col)) + 1
-    const size = { w: PAD * 2 + cc * COL - 40, h: HEAD + PAD * 2 + r * rowH - 40 }
-    const { x: x0, y: y0 } = findFreeSpot(get().nodes, { x: (src?.position.x ?? 0) + (src?.measured?.width ?? 320) + 100, y: src?.position.y ?? 0 }, size)
-    const frame = toCanvasNode({ id: `g_${uid()}`, type: GROUP_TYPE, position: { x: x0, y: y0 }, data: { label: `宫格切分 ${r}×${cc} · ${(name ?? '图片').slice(0, 20)}`, size } })
-    const made = cells.map((c, i) => toCanvasNode({ id: `n_${uid()}`, type: 'image', position: { x: x0 + PAD + c.col * COL, y: y0 + HEAD + PAD + c.row * rowH }, data: { label: `格 ${c.row + 1}-${c.col + 1}`, assetId: files[i]!.id, mime: files[i]!.mime } }))
-    set((s2) => ({ nodes: [frame, ...s2.nodes, ...made], saveState: 'dirty', imageTools: null }))
-    get().showNodes([frame.id, ...made.map((m) => m.id)])
+    const cur = get()
+    const curSubject = linkedSubjectId ? cur.nodes.find((n) => n.id === linkedSubjectId && n.type === 'subject') : undefined
+    const curSrc = cur.nodes.find((n) => n.id === nodeId)
+    const placed = placeSplitNodes(
+      toGraph(cur.nodes, cur.edges),
+      nodeId,
+      { groupLabel: plan.groupLabel, rows: plan.rows, cols: plan.cols, width: W, height: H, items },
+      {
+        subjectId: curSubject?.id,
+        sourceSize: curSrc?.measured?.width ? { w: curSrc.measured.width, h: curSrc.measured.height ?? 300 } : undefined,
+      },
+      uid,
+    )
+    set((s2) => ({ ...adoptGraph(placed.graph, s2.nodes, s2.edges), saveState: 'dirty', imageTools: null }))
+    get().showNodes([placed.groupNode.id, ...placed.imageNodes.map((m) => m.id)])
     void get().loadAssets()
-    return made.length
+    return { count: placed.imageNodes.length, synced: placed.syncedReferences, handle }
   },
 
   splitting: null,

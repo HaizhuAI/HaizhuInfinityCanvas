@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useReactFlow } from '@xyflow/react'
-import { BookmarkPlus, BoxSelect, Clapperboard, CircleAlert, Group as GroupIcon, Ungroup, ClipboardPaste, Copy, CopyPlus, Crosshair, Download, GitCompareArrows, Keyboard, LayoutDashboard, Info, Maximize, Play, Plus, Tags, Trash, Undo2, X } from 'lucide-react'
+import { BookmarkPlus, BoxSelect, Clapperboard, CircleAlert, Contact, Grid3x3, Group as GroupIcon, Ungroup, ClipboardPaste, Copy, CopyPlus, Crosshair, Download, GitCompareArrows, Keyboard, LayoutDashboard, Info, Maximize, Play, Plus, Tags, Trash, Undo2, X } from 'lucide-react'
 import { tidyCanvas } from './Chrome'
 import { canPaste, copySelection, duplicateSelection, paste } from './clipboard'
 import { undo } from './history'
-import { NODE_TYPE_MAP, isGroup, type ModelKind } from '@hzc/core'
+import { CHARACTER_SPLIT_PRESETS, isCharacterSplitPreset, NODE_TYPE_MAP, isGroup, type ModelKind } from '@hzc/core'
 import { pickDramaFiles } from './myTemplates'
 import { CATEGORY_COLOR, KIND_COLOR, KIND_ICON, KIND_LABEL, NODE_ICON } from './icons'
 import { enterOverlay, enterToast } from './motion'
@@ -253,6 +253,13 @@ export function ContextMenu({ menu, onClose }: { menu: NonNullable<CtxMenu>; onC
   )
   // keep the menu inside the window
   const target = menu.nodeId ? st.nodes.find((n) => n.id === menu.nodeId) : undefined
+  const isCharSubject = target?.type === 'subject' && (target.data.params?.kind ?? 'character') === 'character' && selected.length <= 1
+  const charSplitPreset = target && selected.length <= 1 && isCharacterSplitPreset(target.data.params?.characterSplitPreset)
+    ? target.data.params.characterSplitPreset
+    : undefined
+  const charSplitAsset = charSplitPreset && target
+    ? (target.type === 'image' ? target.data.assetId : st.runStates[target.id]?.outputs?.out?.find((v) => v.type === 'image')?.assetId)
+    : undefined
   const canCompare = !!target && !!NODE_TYPE_MAP[target.type ?? '']?.modelKind && selected.length <= 1
   // 2–4 selected nodes with results: look at them side by side
   const withResults = selected.filter((n) => Object.values(st.runStates[n.id]?.outputs ?? {}).some((v) => v?.length))
@@ -267,6 +274,13 @@ export function ContextMenu({ menu, onClose }: { menu: NonNullable<CtxMenu>; onC
           {target && isGroup(target)
             ? item('运行这一组', Play, () => void st.runNodes(st.groupMemberIds(target.id)), undefined, { testid: 'ctx-run' })
             : item(selected.length > 1 ? `运行这 ${selected.length} 个节点` : '运行到这里', Play, () => void st.runNodes(selected.length ? selected.filter((n) => !isGroup(n)).map((n) => n.id) : [menu.nodeId!]), undefined, { testid: 'ctx-run' })}
+          {isCharSubject && target && item('在角色工坊中编辑与扩充…', Contact, () => st.openCharacterStudio({ subjectId: target.id }), undefined, { testid: 'ctx-character-studio' })}
+          {charSplitPreset && charSplitAsset && target && item(`${CHARACTER_SPLIT_PRESETS[charSplitPreset].actionLabel}并复用`, Grid3x3, () => {
+            const p = CHARACTER_SPLIT_PRESETS[charSplitPreset]
+            void st.gridSplit(target.id, charSplitAsset, p.rows, p.cols, target.data.label, { preset: charSplitPreset }).then((res) => {
+              st.showToast(res.synced && res.handle ? `已切分 ${res.count} 张单图节点，并自动补入 @${res.handle} 的 ${res.synced} 张参考图` : `已切分 ${res.count} 张独立单图节点`)
+            }).catch((err: Error) => st.showToast(`切分失败：${err.message}`, { tone: 'error' }))
+          }, undefined, { testid: 'ctx-character-split' })}
           {canCompare && item(group ? '再加一个模型对比…' : '多模型对比…', GitCompareArrows, () => st.openCompareSetup(menu.nodeId!), undefined, { testid: 'ctx-compare' })}
           {target && !isGroup(target) && selected.length <= 1 && st.runStates[target.id]?.outputs && item('复核结果…', Tags, () => st.openReview(target.id), 'R', { testid: 'ctx-review' })}
           {groupIds.length >= 2 && item('并排查看对比', GitCompareArrows, () => st.openCompareView(groupIds), undefined, { testid: 'ctx-compare-group' })}

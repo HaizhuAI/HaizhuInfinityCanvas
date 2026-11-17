@@ -1,18 +1,52 @@
 // Character Studio against the built server and a local OpenAI-compatible image provider.
 const { chromium } = require('playwright')
 const http = require('node:http')
+const { deflateSync } = require('node:zlib')
 const assert = require('node:assert/strict')
 
 const BASE = process.env.HZC_URL || 'http://127.0.0.1:8788'
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+
+function makeSolidPng(width, height) {
+  const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
+    for (let i = 8; i; i--) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1
+    return value
+  })
+  const chunk = (type, body) => {
+    const buf = Buffer.alloc(body.length + 12)
+    buf.writeUInt32BE(body.length, 0)
+    buf.write(type, 4, 4, 'ascii')
+    body.copy(buf, 8)
+    let crc = 0xffffffff
+    for (let i = 4; i < buf.length - 4; i++) crc = crcTable[(crc ^ buf[i]) & 255] ^ (crc >>> 8)
+    buf.writeUInt32BE((crc ^ 0xffffffff) >>> 0, buf.length - 4)
+    return buf
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0)
+  ihdr.writeUInt32BE(height, 4)
+  ihdr[8] = 8
+  ihdr[9] = 2
+  const scanlines = Buffer.alloc(height * (1 + width * 3), 0x80)
+  for (let y = 0; y < height; y++) scanlines[y * (1 + width * 3)] = 0
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(scanlines)),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
+const WIDE_PNG = makeSolidPng(6, 4)
 const hits = []
 const provider = http.createServer(async (req, res) => {
   if (req.method !== 'POST' || req.url !== '/v1/images/generations') { res.writeHead(404).end(); return }
   let body = ''
   for await (const chunk of req) body += chunk
   hits.push(JSON.parse(body))
+  const outPng = hits.length >= 4 ? WIDE_PNG : Buffer.concat([PNG, Buffer.alloc(hits.length, 7)])
   res.writeHead(200, { 'content-type': 'application/json' })
-  res.end(JSON.stringify({ data: [{ b64_json: Buffer.concat([PNG, Buffer.alloc(hits.length, 7)]).toString('base64') }] }))
+  res.end(JSON.stringify({ data: [{ b64_json: outPng.toString('base64') }] }))
 })
 
 const api = async (method, url, body) => {
@@ -119,8 +153,58 @@ const api = async (method, url, body) => {
     assert.equal(textSubject.data.params.name, '林_星澜_2')
     assert.equal(textSubject.data.params.images.length, 1)
     assert.equal(secondGraph.nodes.filter((n) => n.type === 'image-gen').length, 3)
+
+    // Secondary editing: open Character Studio directly from the existing @林_星澜 subject,
+    // refine its description, generate a 1×3 turnaround, then slice & backfill into @林_星澜.
+    if ((await t('rail-library').getAttribute('aria-pressed')) === 'true') await t('rail-library').click()
+    const focusNodeOnCanvas = async (label) => {
+      await page.keyboard.press('/')
+      await t('palette-input').fill(label)
+      await page.locator('[data-testid^="palette-item-c:"]').filter({ hasText: label }).first().click()
+    }
+    await focusNodeOnCanvas('林 星澜')
+    const subjectCard = page.locator(`.react-flow__node[data-id="${imported.id}"]`)
+    await subjectCard.getByTestId('subject-character-studio').click()
+    await studio.waitFor({ state: 'visible' })
+    assert.equal(await t('character-target').inputValue(), imported.id)
+    assert.equal(await t('character-name').inputValue(), '林 星澜')
+    await t('character-description').fill('银灰长发与冰蓝夹克，新增星轨耳扣')
+    await t('character-output-expressions').uncheck()
+    await t('character-output-emotions').uncheck()
+    await t('character-model').selectOption(profile.id)
+    await t('character-generate').click()
+    await closeStudio()
+    await confirm()
+    await t('toast').filter({ hasText: '运行完成' }).waitFor({ timeout: 20000 })
+    assert.equal(hits.length, 4)
+    assert.match(hits[3].prompt, /新增星轨耳扣/)
+
+    await saved()
+    const thirdGraph = await graph()
+    assert.equal(thirdGraph.nodes.filter((n) => n.type === 'subject').length, 2, 'editing an existing subject must not duplicate it')
+    const turnaroundNode = thirdGraph.nodes.find((n) => n.type === 'image-gen' && n.data.params?.characterSplitPreset === 'turnaround')
+    assert(turnaroundNode, 'expected turnaround generation node with characterSplitPreset')
+
+    const turnaroundDom = page.locator(`.react-flow__node[data-id="${turnaroundNode.id}"]`)
+    await focusNodeOnCanvas('全身三视图')
+    await turnaroundDom.locator('.nmedia').hover()
+    await turnaroundDom.getByTestId('character-split').click()
+    await t('toast').filter({ hasText: '已切分 3 张单图节点，并自动补入 @林_星澜 的 3 张参考图' }).waitFor({ timeout: 20000 })
+    await saved()
+
+    const fourthGraph = await graph()
+    const expandedSubject = fourthGraph.nodes.find((n) => n.id === imported.id)
+    assert.equal(expandedSubject.data.params.name, '林_星澜')
+    assert.equal(expandedSubject.data.params.images.length, 4)
+    const splitLabels = fourthGraph.nodes.filter((n) => n.type === 'image').map((n) => n.data.label)
+    assert.deepEqual(splitLabels, [
+      '@林_星澜 · 正面全身',
+      '@林_星澜 · 侧面全身',
+      '@林_星澜 · 背面全身',
+    ])
+
     assert.deepEqual(errors, [])
-    console.log('Character Studio: card import, prompt editing, confirmation, reference wiring, and persistent identity anchor passed')
+    console.log('Character Studio: card import, prompt editing, confirmation, reference wiring, persistent identity anchor, secondary subject expansion, and turnaround split reuse passed')
   } finally {
     await browser?.close()
     provider.closeAllConnections()

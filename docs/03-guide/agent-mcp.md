@@ -89,6 +89,8 @@ Agent 可用的工具：
 | `estimate` 的批量信息 | 每个按条目运行的节点列出条数（`entries`）和可复用的条数（`reused_entries`）；`wait_for_run` 报告每条的完成、复用与失败 |
 | `update_node` / `remove` | 改提示词、参数、模型、素材、位置（导出节点的时间线：`order` / `trims`）；删除节点或连线 |
 | `group_nodes` | 把几个节点框成一个有名字的分组（例如一场戏一组） |
+| `character_studio` | 导入角色卡（本机或内联 CCv1/v2/v3 JSON、自动清除隐藏元数据的 SillyTavern PNG、Markdown / TXT），新建或扩充已有 `@角色` 主体，并排布设定页、三视图、表情、情绪等生图节点（rc.26，见[角色工坊](./character-studio.md)） |
+| `split_character_grid` | 把三视图（1×3）、表情 / 情绪（2×3）或任意宫格图在本机用 FFmpeg 切成独立单图节点（不花钱），并自动补入关联 `@角色` 的参考图槽位（rc.26） |
 | `split_shots` | 把画布上的视频拆成每个镜头的关键帧、片段和原音轨，作为节点放在旁边（本机 FFmpeg，不花钱；rc.20） |
 | `import_drama` | 导入 shuohao-skills 的短剧工程（outline / cast / art / script / storyboard JSON，传内容或本机绝对路径）：主体、每段一个分组、分镜图、视频与导出节点（rc.19，见[短剧工坊](./short-drama.md)） |
 | `upload_asset` | 导入本机文件（桌面版 / 本机服务）或 base64 数据，可直接成为输入节点或主体图片 |

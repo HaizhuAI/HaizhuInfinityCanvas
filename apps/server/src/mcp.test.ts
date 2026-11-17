@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import Fastify, { type FastifyInstance } from 'fastify'
+import { deflateSync } from 'node:zlib'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,11 +14,44 @@ import { SkillStore } from './skills'
 import { AccountStore } from './accounts'
 import { Workspaces } from './workspaces'
 import { AgentAccess, hubFor, type ChangeEvent } from './agent'
+import { ffmpegInfo } from './media'
 
 /* rc.16: agents on the canvas over MCP (Claude Code etc.) */
 
 const BUILTIN = fileURLToPath(new URL('../skills', import.meta.url))
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAAABJRU5ErkJggg==', 'base64')
+
+function makeSolidPng(width: number, height: number): Buffer {
+  const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
+    for (let i = 8; i; i--) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1
+    return value
+  })
+  const chunk = (type: string, body: Buffer) => {
+    const buf = Buffer.alloc(body.length + 12)
+    buf.writeUInt32BE(body.length, 0)
+    buf.write(type, 4, 4, 'ascii')
+    body.copy(buf, 8)
+    let crc = 0xffffffff
+    for (let i = 4; i < buf.length - 4; i++) crc = crcTable[(crc ^ buf[i]!) & 255]! ^ (crc >>> 8)
+    buf.writeUInt32BE((crc ^ 0xffffffff) >>> 0, buf.length - 4)
+    return buf
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0)
+  ihdr.writeUInt32BE(height, 4)
+  ihdr[8] = 8 // bit depth
+  ihdr[9] = 2 // RGB
+  const scanlines = Buffer.alloc(height * (1 + width * 3), 0x80)
+  for (let y = 0; y < height; y++) scanlines[y * (1 + width * 3)] = 0
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(scanlines)),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
+const WIDE_PNG = makeSolidPng(6, 4)
 
 let mock: FastifyInstance
 let M = ''
@@ -28,7 +62,7 @@ beforeAll(async () => {
   mock.post('/v1/images/generations', async (req) => {
     images++
     prompts.push((req.body as { prompt: string }).prompt)
-    return { data: [{ b64_json: Buffer.concat([PNG, Buffer.from([images])]).toString('base64') }] }
+    return { data: [{ b64_json: WIDE_PNG.toString('base64') }] }
   })
   await mock.listen({ port: 0, host: '127.0.0.1' })
   M = `http://127.0.0.1:${(mock.server.address() as { port: number }).port}/v1`
@@ -96,7 +130,7 @@ describe('MCP access', () => {
     expect((await app.inject({ method: 'GET', url: '/.well-known/oauth-protected-resource' })).statusCode).toBe(404)
     const list = await rpc('tools/list', {})
     const names = list.json().result.tools.map((t: { name: string }) => t.name)
-    expect(names).toEqual(expect.arrayContaining(['list_projects', 'get_canvas', 'add_nodes', 'group_nodes', 'run', 'wait_for_run', 'get_results', 'view_asset', 'prompt_guide']))
+    expect(names).toEqual(expect.arrayContaining(['list_projects', 'get_canvas', 'add_nodes', 'group_nodes', 'character_studio', 'split_character_grid', 'run', 'wait_for_run', 'get_results', 'view_asset', 'prompt_guide']))
     expect((await rpc('nope', {})).json().error.code).toBe(-32601)
   })
 })
@@ -236,6 +270,72 @@ describe('MCP tools', () => {
     expect(guide).toMatchObject({ family: 'seedance' })
     expect(guide.rules.length).toBeGreaterThan(2)
     expect((await tool('update_node', { project_id, node_id: s.created.v, model: 'nope' })).error).toMatch(/找不到模型/)
+  })
+
+  it('rc.26: imports a character card via character_studio, syncs its anchor, expands the character, and slices a turnaround grid', async () => {
+    store.createProfile({ name: '画图', kind: 'image', adapter: 'openai-compat', endpoint: M, model: 'nano-banana-2', defaults: { _imageRefs: 'json' }, apiKey: 'k', cost: { amount: 0.2, currency: 'CNY' } })
+    const { project_id } = await tool('create_project', { name: '角色工坊 MCP' })
+    const created = await tool('character_studio', {
+      project_id,
+      card_json: {
+        spec: 'chara_card_v2',
+        data: { name: '林 星澜', description: '雾银长发与冰蓝夹克', creator_notes: 'SECRET_NOTE', first_mes: 'SECRET_CHAT' },
+      },
+      template: 'sci-fi',
+      outputs: ['turnaround'],
+    })
+    expect(created).toMatchObject({
+      handle: '@林_星澜',
+      updated_existing: false,
+      reference_count: 0,
+      anchor_node_id: expect.stringMatching(/^n_/),
+    })
+    expect(created.initial_run_node_ids).toEqual([created.anchor_node_id])
+    expect(images).toBe(0)
+
+    // Run the identity anchor first; waitRun syncs it into @林_星澜 headlessly
+    const anchorRun = await tool('run', { project_id, node_ids: created.initial_run_node_ids, confirm_cost: true, wait_seconds: 30 })
+    expect(anchorRun.status).toBe('done')
+    expect(prompts[0]).not.toMatch(/SECRET_NOTE|SECRET_CHAT/)
+    const afterAnchor = store.getProject(project_id)!.graph.nodes.find((n) => n.id === created.subject_node_id)!
+    expect(afterAnchor.data.params?.images).toHaveLength(1)
+
+    // Run the turnaround node, then expand the existing @林_星澜 subject with expressions
+    const turnaroundId = created.output_nodes[0].node_id as string
+    const turnaroundRun = await tool('run', { project_id, node_ids: [turnaroundId], confirm_cost: true, wait_seconds: 30 })
+    expect(turnaroundRun.status).toBe('done')
+
+    const expanded = await tool('character_studio', {
+      project_id,
+      subject_node_id: created.subject_node_id,
+      description: '雾银长发与冰蓝夹克，新增星轨耳扣',
+      outputs: ['expressions'],
+    })
+    expect(expanded).toMatchObject({
+      subject_node_id: created.subject_node_id,
+      handle: '@林_星澜',
+      updated_existing: true,
+      reference_count: 1,
+    })
+    expect(expanded.anchor_node_id).toBeUndefined()
+
+    const ff = await ffmpegInfo()
+    if (ff.ok) {
+      const split = await tool('split_character_grid', { project_id, node_id: turnaroundId })
+      expect(split).toMatchObject({
+        preset: 'turnaround',
+        rows: 1,
+        cols: 3,
+        synced_subject_references: 3,
+      })
+      expect(split.created_nodes.map((n: any) => n.label)).toEqual([
+        '@林_星澜 · 正面全身',
+        '@林_星澜 · 侧面全身',
+        '@林_星澜 · 背面全身',
+      ])
+      const finalSubject = store.getProject(project_id)!.graph.nodes.find((n) => n.id === created.subject_node_id)!
+      expect(finalSubject.data.params?.images).toHaveLength(4)
+    }
   })
 })
 

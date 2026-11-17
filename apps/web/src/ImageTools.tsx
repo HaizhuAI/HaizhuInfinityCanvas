@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Grid3x3, Rotate3d, SunMedium, X } from 'lucide-react'
 import {
-  ANGLE_DISTANCES, ANGLE_PRESETS, ASPECT_RATIOS, LIGHT_DIRECTIONS, RELIGHT_PRESETS,
-  angleLabel, buildAnglePrompt, buildRelightPrompt, relightLabel, type AngleSettings,
+  ANGLE_DISTANCES, ANGLE_PRESETS, ASPECT_RATIOS, CHARACTER_SPLIT_PRESETS, isCharacterSplitPreset, LIGHT_DIRECTIONS, RELIGHT_PRESETS,
+  angleLabel, buildAnglePrompt, buildRelightPrompt, relightLabel, subjectOf, type AngleSettings, type CharacterSplitPresetId,
 } from '@hzc/core'
 import { useStore } from './store'
 import { assetUrl } from './api'
@@ -16,6 +16,7 @@ import { enterOverlay } from './motion'
  */
 type Tab = 'angle' | 'light' | 'grid'
 const GRIDS: [number, number][] = [[2, 2], [3, 3], [4, 4], [5, 5], [1, 2], [1, 3], [2, 3], [3, 2]]
+const PRESET_LIST = Object.values(CHARACTER_SPLIT_PRESETS)
 
 /** the listed aspect ratio closest to the picture's own */
 function nearestAspect(w: number, h: number): string | undefined {
@@ -30,21 +31,48 @@ export function ImageTools() {
   const t = useStore((s) => s.imageTools)
   const close = () => useStore.getState().openImageTools(null)
   const ref = useRef<HTMLDivElement>(null)
+  const nodes = useStore((s) => s.nodes)
+  const sourceNode = t ? nodes.find((n) => n.id === t.nodeId) : undefined
+  const characterSubjects = useMemo(
+    () => (t ? nodes.flatMap((n) => {
+      const sub = subjectOf({ id: n.id, type: n.type ?? '', data: n.data })
+      return sub && sub.kind === 'character' ? [sub] : []
+    }) : []),
+    [nodes, t],
+  )
+  const nodePreset = isCharacterSplitPreset(sourceNode?.data.params?.characterSplitPreset)
+    ? sourceNode.data.params.characterSplitPreset
+    : undefined
   const [tab, setTab] = useState<Tab>('angle')
   const [angle, setAngle] = useState<Pick<AngleSettings, 'azimuth' | 'elevation' | 'distance' | 'lens'>>({ azimuth: 45, elevation: 0, distance: 4.8, lens: 'standard' })
   const [light, setLight] = useState<{ preset: string; dir: string; brightness: number; note: string }>({ preset: 'portrait', dir: '', brightness: 50, note: '' })
   const [grid, setGrid] = useState<[number, number]>([3, 3])
+  const [splitPreset, setSplitPreset] = useState<CharacterSplitPresetId | undefined>(undefined)
+  const [splitSubjectId, setSplitSubjectId] = useState('')
   const [size, setSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 })
   const [busy, setBusy] = useState(false)
   const [showPrompt, setShowPrompt] = useState(false)
 
   useEffect(() => {
     if (!t) return
+    const st = useStore.getState()
+    const nd = st.nodes.find((n) => n.id === t.nodeId)
+    const preset = isCharacterSplitPreset(nd?.data.params?.characterSplitPreset) ? nd.data.params.characterSplitPreset : undefined
+    const subj = typeof nd?.data.params?.characterSubjectId === 'string' ? nd.data.params.characterSubjectId : ''
+    setSplitPreset(preset)
+    setSplitSubjectId(subj)
+    if (preset) {
+      const def = CHARACTER_SPLIT_PRESETS[preset]
+      setGrid([def.rows, def.cols])
+      setTab('grid')
+    } else {
+      setGrid([3, 3])
+    }
     enterOverlay(ref.current)
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [t])
+  }, [t]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const lightSettings = useMemo(() => {
     const d = LIGHT_DIRECTIONS.find((x) => x.id === light.dir)
@@ -62,8 +90,12 @@ export function ImageTools() {
   const split = async () => {
     setBusy(true)
     try {
-      const n = await useStore.getState().gridSplit(t.nodeId, t.assetId, grid[0], grid[1], t.name)
-      useStore.getState().showToast(`已切成 ${n} 张图片，放在原图旁边`)
+      const res = await useStore.getState().gridSplit(t.nodeId, t.assetId, grid[0], grid[1], t.name, { preset: splitPreset, subjectId: splitSubjectId })
+      useStore.getState().showToast(
+        res.synced && res.handle
+          ? `已切成 ${res.count} 张图片，并自动补入 @${res.handle} 的 ${res.synced} 张参考图`
+          : `已切成 ${res.count} 张图片，放在原图旁边`,
+      )
     } catch (e) { useStore.getState().showToast(`切分失败：${(e as Error).message}`, { tone: 'error' }) } finally { setBusy(false) }
   }
 
@@ -80,7 +112,7 @@ export function ImageTools() {
             <div className="seg2 it-tabs" role="tablist" aria-label="工具">
               <button role="tab" aria-selected={tab === 'angle'} className={tab === 'angle' ? 'on' : ''} onClick={() => setTab('angle')} data-testid="it-tab-angle"><Rotate3d />换角度</button>
               <button role="tab" aria-selected={tab === 'light'} className={tab === 'light' ? 'on' : ''} onClick={() => setTab('light')} data-testid="it-tab-light"><SunMedium />重新打光</button>
-              <button role="tab" aria-selected={tab === 'grid'} className={tab === 'grid' ? 'on' : ''} onClick={() => setTab('grid')} data-testid="it-tab-grid"><Grid3x3 />宫格切分</button>
+              <button role="tab" aria-selected={tab === 'grid'} className={tab === 'grid' ? 'on' : ''} onClick={() => setTab('grid')} data-testid="it-tab-grid"><Grid3x3 />宫格切分{nodePreset ? ' · 角色' : ''}</button>
             </div>
           </div>
 
@@ -116,9 +148,27 @@ export function ImageTools() {
 
           {tab === 'grid' && (
             <div className="it-body">
-              <div className="it-label">行 × 列</div>
-              <div className="it-chips">{GRIDS.map(([r, c]) => <button key={`${r}x${c}`} className={`btn sm${grid[0] === r && grid[1] === c ? ' on' : ''}`} onClick={() => setGrid([r, c])} data-testid={`it-grid-${r}x${c}`}>{r}×{c}</button>)}</div>
-              <div className="hint">把九宫格分镜、多视图设定图等切成单张，每格一个图片节点，放在原图旁边的分组里。在这台电脑上完成，不调用模型。</div>
+              <div className="it-label">角色资产预设</div>
+              <div className="it-chips">
+                {PRESET_LIST.map((p) => (
+                  <button key={p.id} className={`btn sm${splitPreset === p.id ? ' on' : ''}`}
+                    onClick={() => { setSplitPreset(p.id); setGrid([p.rows, p.cols]) }}
+                    data-testid={`it-preset-${p.id}`}>{p.label}</button>
+                ))}
+              </div>
+              <div className="it-label">自定义行 × 列</div>
+              <div className="it-chips">{GRIDS.map(([r, c]) => <button key={`${r}x${c}`} className={`btn sm${!splitPreset && grid[0] === r && grid[1] === c ? ' on' : ''}`} onClick={() => { setSplitPreset(undefined); setGrid([r, c]) }} data-testid={`it-grid-${r}x${c}`}>{r}×{c}</button>)}</div>
+              {characterSubjects.length > 0 && (
+                <label className="field"><span>同步补入角色参考图（可选）</span>
+                  <select value={splitSubjectId} onChange={(e) => setSplitSubjectId(e.target.value)} data-testid="it-split-subject">
+                    <option value="">仅生成单图节点，不改角色主体</option>
+                    {characterSubjects.map((sub) => (
+                      <option key={sub.nodeId} value={sub.nodeId}>补入 @{sub.name}（当前 {sub.images.length} / 4 张）</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <div className="hint">把全身三视图、2×3 表情宫格或九宫格分镜切成单张图片节点，自动标注视角或表情名称，并可选补入角色参考图。本机完成，不调用模型。</div>
             </div>
           )}
 

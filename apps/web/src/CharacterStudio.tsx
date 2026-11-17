@@ -10,7 +10,15 @@ import { enterOverlay } from './motion'
 import './character-studio.css'
 
 export interface CharacterStudioReference { assetId: string; mime: string; name: string }
+export interface CharacterStudioExistingSubject {
+  id: string
+  handle: string
+  name: string
+  description: string
+  references: CharacterStudioReference[]
+}
 export interface CharacterStudioSubmission {
+  subjectId?: string
   name: string
   description: string
   references: CharacterStudioReference[]
@@ -23,6 +31,8 @@ interface Props {
   profiles: readonly ModelProfilePublic[]
   preferredProfileId?: string
   referencedAssets?: readonly CharacterStudioReference[]
+  existingSubjects?: readonly CharacterStudioExistingSubject[]
+  initialSubjectId?: string
   running?: boolean
   onClose: () => void
   onOpenSettings: () => void
@@ -40,6 +50,17 @@ const OUTPUT_ICONS = {
 } as const
 const ALL_OUTPUT_IDS = CHARACTER_OUTPUTS.map(({ id }) => id)
 const INDIVIDUAL_OUTPUTS: ReadonlySet<CharacterOutputId> = new Set(['front', 'side', 'back', 'portrait'])
+
+function mergeSavedReferences(primary: readonly CharacterStudioReference[], extra: readonly CharacterStudioReference[]): StagedReference[] {
+  const out: StagedReference[] = []
+  const seen = new Set<string>()
+  for (const item of [...primary, ...extra]) {
+    if (seen.has(item.assetId) || out.length >= MAX_SUBJECT_IMAGES) continue
+    seen.add(item.assetId)
+    out.push({ key: item.assetId, name: item.name, saved: item })
+  }
+  return out
+}
 
 function ReferenceTile({ reference, disabled, onRemove }: { reference: StagedReference; disabled: boolean; onRemove: () => void }) {
   const [preview, setPreview] = useState<string>()
@@ -72,7 +93,9 @@ function TemplateSketch({ template }: { template: CharacterTemplateId }) {
   )
 }
 
-export function CharacterStudio({ profiles, preferredProfileId, referencedAssets = [], running, onClose, onOpenSettings, onApply }: Props) {
+export function CharacterStudio({
+  profiles, preferredProfileId, referencedAssets = [], existingSubjects = [], initialSubjectId, running, onClose, onOpenSettings, onApply,
+}: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const nameInput = useRef<HTMLInputElement>(null)
@@ -85,15 +108,19 @@ export function CharacterStudio({ profiles, preferredProfileId, referencedAssets
   const busyRef = useRef(false)
   const nextKey = useRef(0)
   const id = useId()
-  const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
+  const initialSubject = existingSubjects.find((item) => item.id === initialSubjectId)
+  const [targetSubjectId, setTargetSubjectId] = useState(() => initialSubject?.id ?? '')
+  const activeSubject = existingSubjects.find((item) => item.id === targetSubjectId)
+  const [name, setName] = useState(() => initialSubject?.name ?? '')
+  const [description, setDescription] = useState(() => initialSubject?.description ?? '')
   const [source, setSource] = useState('')
   const [template, setTemplate] = useState<CharacterTemplateId>('editorial')
-  const [selected, setSelected] = useState<CharacterOutputId[]>(['sheet', 'turnaround', 'expressions'])
-  const [previewId, setPreviewId] = useState<CharacterOutputId | 'anchor'>('sheet')
+  const [selected, setSelected] = useState<CharacterOutputId[]>(() => initialSubject ? ['turnaround', 'expressions', 'emotions'] : ['sheet', 'turnaround', 'expressions'])
+  const [previewId, setPreviewId] = useState<CharacterOutputId | 'anchor'>(() => initialSubject ? 'turnaround' : 'sheet')
   const [edits, setEdits] = useState<Partial<Record<CharacterOutputId | 'anchor', PromptEdit>>>({})
-  const [references, setReferences] = useState<StagedReference[]>(() => referencedAssets.slice(0, MAX_SUBJECT_IMAGES)
-    .map((saved) => ({ key: saved.assetId, name: saved.name, saved })))
+  const [references, setReferences] = useState<StagedReference[]>(() =>
+    initialSubject ? mergeSavedReferences(initialSubject.references, referencedAssets) : mergeSavedReferences(referencedAssets, []),
+  )
   const models = profiles.filter(({ kind }) => kind === 'image')
   const [modelId, setModelId] = useState(() => models.find(({ id: key }) => key === preferredProfileId)?.id ?? models[0]?.id ?? '')
   const model = models.find(({ id: key }) => key === modelId)
@@ -103,11 +130,24 @@ export function CharacterStudio({ profiles, preferredProfileId, referencedAssets
   const [confirmClose, setConfirmClose] = useState<'close' | 'settings' | null>(null)
   const defaultViews = useMemo(() => characterViews({ name: name.trim(), description: description.trim() }, template, ALL_OUTPUT_IDS), [name, description, template])
   const anchorView = useMemo(() => characterAnchor({ name: name.trim(), description: description.trim() }, template), [name, description, template])
-  const preview = previewId === 'anchor' && references.length ? 'sheet' : previewId
+  const preview = previewId === 'anchor' && references.length ? (selected[0] ?? 'sheet') : previewId
   const view = preview === 'anchor' ? anchorView : defaultViews.find(({ id: key }) => key === preview)
   const edit = edits[preview]
   const activePreset = CHARACTER_TEMPLATES.find(({ id: key }) => key === template)
-  const dirty = !!(name || description || source || references.some(({ file }) => file) || Object.keys(edits).length)
+
+  const baselineRefs = activeSubject
+    ? mergeSavedReferences(activeSubject.references, activeSubject.id === initialSubjectId ? referencedAssets : [])
+    : mergeSavedReferences(referencedAssets, [])
+  const baselineRefKeys = baselineRefs.map((r) => r.saved?.assetId ?? r.key).join(',')
+  const currentRefKeys = references.map((r) => r.saved?.assetId ?? r.key).join(',')
+  const dirty = !!(
+    name !== (activeSubject?.name ?? '') ||
+    description !== (activeSubject?.description ?? '') ||
+    source ||
+    references.some(({ file }) => file) ||
+    currentRefKeys !== baselineRefKeys ||
+    Object.keys(edits).length
+  )
 
   useEffect(() => {
     const el = dialog.current
@@ -128,6 +168,27 @@ export function CharacterStudio({ profiles, preferredProfileId, referencedAssets
     if (body.current) body.current.inert = !!confirmClose
     if (confirmClose) keepEditing.current?.focus()
   }, [confirmClose])
+
+  function switchTargetSubject(nextId: string) {
+    setTargetSubjectId(nextId)
+    setSource('')
+    setEdits({})
+    setErrors({ message: '' })
+    const found = existingSubjects.find((item) => item.id === nextId)
+    if (found) {
+      setName(found.name)
+      setDescription(found.description)
+      setReferences(mergeSavedReferences(found.references, found.id === initialSubjectId ? referencedAssets : []))
+      if (selected.length === 3 && selected[0] === 'sheet') {
+        setSelected(['turnaround', 'expressions', 'emotions'])
+        setPreviewId('turnaround')
+      }
+    } else {
+      setName('')
+      setDescription('')
+      setReferences(mergeSavedReferences(referencedAssets, []))
+    }
+  }
 
   function requestClose(reason: 'close' | 'settings' = 'close') {
     if (busyRef.current) return
@@ -213,7 +274,7 @@ export function CharacterStudio({ profiles, preferredProfileId, referencedAssets
     busyRef.current = true
     setErrors({ message: '' })
     setConfirmClose(null)
-    setBusy('正在加入画布…')
+    setBusy(activeSubject ? '正在更新角色…' : '正在加入画布…')
     let currentFile = ''
     try {
       const uploaded: CharacterStudioReference[] = []
@@ -231,9 +292,20 @@ export function CharacterStudio({ profiles, preferredProfileId, referencedAssets
         setReferences((previous) => previous.map((item) => item.key === reference.key ? { ...item, saved } : item))
       }
       currentFile = ''
-      setBusy('正在加入画布…')
+      setBusy(activeSubject ? '正在更新画布…' : '正在加入画布…')
       const anchor = outputs.length && !uploaded.length ? { ...anchorView, prompt: edits.anchor?.text.trim() || anchorView.prompt } : undefined
-      await onApply({ name: name.trim(), description: description.trim(), references: uploaded, outputs, anchor, profileId: model?.id }, action === 'run')
+      await onApply(
+        {
+          subjectId: activeSubject?.id,
+          name: name.trim(),
+          description: description.trim(),
+          references: uploaded,
+          outputs,
+          anchor,
+          profileId: model?.id,
+        },
+        action === 'run',
+      )
     } catch (error) {
       setErrors({ message: `${currentFile ? `无法保存「${currentFile}」` : '无法加入画布'}：${(error as Error).message}。请重试。` })
     } finally {
@@ -267,13 +339,30 @@ export function CharacterStudio({ profiles, preferredProfileId, referencedAssets
       }}>
       <header className="modal-head cs-head">
         <div className="cs-mark"><ScanFace aria-hidden="true" /></div>
-        <div><h2 id={`${id}-heading`}>角色工坊</h2><p>为同一个角色制作可以在画布上反复使用的参考图。</p></div>
+        <div>
+          <h2 id={`${id}-heading`}>{activeSubject ? `角色工坊 · @${activeSubject.handle}` : '角色工坊'}</h2>
+          <p>{activeSubject ? '编辑已有角色设定，或继续补全三视图、表情与情绪资产。' : '为同一个角色制作可以在画布上反复使用的参考图。'}</p>
+        </div>
         <button type="button" ref={dismissButton} className="btn icon ghost" aria-label="关闭角色工坊" disabled={!!busy || !!confirmClose} onClick={() => requestClose()}><X aria-hidden="true" /></button>
       </header>
 
       <div className="cs-body" ref={body}>
         <section className="cs-identity" aria-labelledby={`${id}-identity`}>
           <div className="cs-heading"><span aria-hidden="true">01</span><h3 id={`${id}-identity`}>角色档案</h3></div>
+          {existingSubjects.length > 0 && (
+            <div className="cs-field">
+              <label htmlFor={`${id}-target`}>目标角色</label>
+              <select id={`${id}-target`} value={targetSubjectId} disabled={!!busy} data-testid="character-target"
+                onChange={(e) => switchTargetSubject(e.target.value)}>
+                <option value="">新建角色主体</option>
+                {existingSubjects.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    编辑扩充 @{item.handle}{item.name && item.name !== `@${item.handle}` && item.name !== item.handle ? `（${item.name}）` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className={`cs-drop${over ? ' is-over' : ''}`} onDragOver={(event) => {
             if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.stopPropagation(); setOver(true) }
           }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false) }} onDrop={onDrop}>
@@ -296,7 +385,11 @@ export function CharacterStudio({ profiles, preferredProfileId, referencedAssets
               aria-invalid={errors.field === 'description' || undefined} aria-describedby={errors.field === 'description' ? `${id}-error` : `${id}-description-help`}
               onChange={(e) => { setDescription(e.target.value); if (errors.field === 'description') setErrors({ message: '' }) }}
               placeholder="写下脸型、发型、身形、服装和配色，或在导入后补充。" />
-            <p id={`${id}-description-help`}>所有输出沿用这份描述。在画布提示词里输入 <code>@</code> 即可引用角色。</p>
+            <p id={`${id}-description-help`}>
+              {activeSubject
+                ? <>保存后会同步更新 <code>@{activeSubject.handle}</code>，原有引用名保持不变。</>
+                : <>所有输出沿用这份描述。在画布提示词里输入 <code>@</code> 即可引用角色。</>}
+            </p>
           </div>
           <section className="cs-ref-section" aria-label="参考图">
             <div className="cs-ref-heading"><h4>参考图</h4><span>{references.length} / {MAX_SUBJECT_IMAGES}</span></div>
@@ -373,11 +466,11 @@ export function CharacterStudio({ profiles, preferredProfileId, referencedAssets
             <button type="button" className="btn primary" onClick={confirmClose === 'settings' ? onOpenSettings : onClose}>{confirmClose === 'settings' ? '放弃编辑并打开设置' : '放弃编辑并关闭'}</button>
           </div>
         </div> : <>
-          <p className="cs-status" role="status" aria-live="polite">{busy || (running ? '画布正在运行，你仍可添加角色或节点。' : selected.length ? (references.length ? '所选图会作为独立的节点加入画布。' : '没有导入参考图时，会先生成一张角色基准图。') : '选择至少一种输出，或只添加角色。')}</p>
+          <p className="cs-status" role="status" aria-live="polite">{busy || (running ? '画布正在运行，你仍可保存角色或添加节点。' : selected.length ? (references.length ? '三视图与表情宫格生成后，可在结果上一键切分复用。' : '没有导入参考图时，会先生成一张角色基准图。') : (activeSubject ? '选择要补充的输出，或只保存角色修改。' : '选择至少一种输出，或只添加角色。'))}</p>
           <div className="cs-actions">
-            <button type="button" className="btn" disabled={!!busy} onClick={() => void apply('character')} data-testid="character-add-only">仅添加角色</button>
-            <button type="button" className="btn" disabled={!!busy || !selected.length} onClick={() => void apply('nodes')} data-testid="character-add">添加生成节点</button>
-            <button type="button" className="btn primary" disabled={!!busy || running || !selected.length || !model} onClick={() => void apply('run')} data-testid="character-generate"><Play aria-hidden="true" />添加并生成</button>
+            <button type="button" className="btn" disabled={!!busy} onClick={() => void apply('character')} data-testid="character-add-only">{activeSubject ? '仅保存角色' : '仅添加角色'}</button>
+            <button type="button" className="btn" disabled={!!busy || !selected.length} onClick={() => void apply('nodes')} data-testid="character-add">{activeSubject ? '保存并加节点' : '添加生成节点'}</button>
+            <button type="button" className="btn primary" disabled={!!busy || running || !selected.length || !model} onClick={() => void apply('run')} data-testid="character-generate"><Play aria-hidden="true" />{activeSubject ? '保存并生成' : '添加并生成'}</button>
           </div>
         </>}
       </footer>

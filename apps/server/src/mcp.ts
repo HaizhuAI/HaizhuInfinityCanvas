@@ -1,17 +1,22 @@
+import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, isAbsolute, join } from 'node:path'
 import {
-  videoCaps, MAX_BATCH_RUNS, diffGraphs, diffIsEmpty, diffSummary, touchedNodes, isResultKey, isResultTag, resultKey, type ResultTag, NODE_TYPES, NODE_TYPE_MAP, PROMPT_FAMILY_LABEL, groupMembers, isGroup, promptFamily, promptGuide,
-  type NodeOutputs, type NodeRunState, type PortValue, type ProjectGraph, type RunEvent,
+  CHARACTER_OUTPUTS, CHARACTER_SPLIT_PRESETS, CHARACTER_TEMPLATES, MAX_BATCH_RUNS, MAX_SUBJECT_IMAGES, NODE_TYPES, NODE_TYPE_MAP, PROMPT_FAMILY_LABEL,
+  buildCharacterCanvas, characterAnchor, characterHandle, characterSplitCells, characterViews, diffGraphs, diffIsEmpty, diffSummary,
+  expandCharacterCanvas, findFreeSpot, groupMembers, isCharacterSplitPreset, isGroup, isResultKey, isResultTag, parseCharacterCard,
+  parseCharacterJson, parseCharacterText, placeSplitNodes, promptFamily, promptGuide, resultKey, subjectsOf, touchedNodes, videoCaps, withCharacterAnchor,
+  type CharacterOutputId, type CharacterSplitPresetId, type CharacterTemplateId, type GraphNode, type NodeOutputs, type NodeRunState,
+  type PortValue, type ProjectGraph, type ResultTag, type RunEvent, type SubjectImage,
 } from '@hzc/core'
 import type { Store } from './db'
 import { QuotaError, type AssetStore } from './assets'
 import type { Engine } from './engine'
 import type { SkillStore } from './skills'
-import { extractFrame, ffmpegInfo, MediaError, probe, run as runCmd, withTemp } from './media'
+import { extractFrame, ffmpegInfo, MediaError, probe, requireFfmpeg, run as runCmd, withTemp } from './media'
 import { shotsToGraph, splitShots, SPLIT_MAX_SHOTS, videoOfNode } from './shots'
 import {
-  AGENT_PARAMS, CanvasEditError, TEXT_TYPES, addToGraph, groupInGraph, hubFor, importDrama, removeFromGraph, updateInGraph,
+  AGENT_PARAMS, CanvasEditError, MAX_NODES, TEXT_TYPES, addToGraph, groupInGraph, hubFor, importDrama, removeFromGraph, resolveModel, updateInGraph,
   type AgentChangeNote, type EdgeSpec, type NodePatch, type NodeSpec,
 } from './agent'
 
@@ -54,8 +59,9 @@ class ToolError extends Error {}
 
 export const MCP_INSTRUCTIONS = [
   'Haizhu Infinity Canvas (海柱无限画布) is a node canvas for image and video creation. The person sees the canvas live in the app while you work, and may be editing it at the same time.',
-  'Workflow: list_projects / create_project → get_canvas → list_models and list_node_types → add_nodes (nodes and their wires in one call) → estimate → run → wait_for_run → get_results / view_asset → refine with update_node and run again. Unchanged nodes are cached; only what changed runs again.',
+  'Workflow: list_projects / create_project → get_canvas → list_models and list_node_types → add_nodes or character_studio → estimate → run → wait_for_run → get_results / view_asset → refine with update_node and run again. Unchanged nodes are cached; only what changed runs again.',
   'Money: image / video / speech generation calls the person\'s own paid model accounts. run refuses paid work until you pass confirm_cost: true; tell the person what the estimate says before you do. Keep count at 1 unless asked for variations.',
+  'Characters: character_studio imports CCv1/v2/v3 character cards (JSON, SillyTavern PNG, Markdown or TXT) or creates/expands an @character subject with turnaround, expression, emotion and detail generation nodes; split_character_grid slices a generated 1×3 turnaround or 2×3 expression/emotion grid into standalone image nodes and syncs references into the @character subject.',
   'Prompts: before writing an image or video prompt call prompt_guide for the target node or model and follow its rules. With a first frame wired in, describe only motion and camera.',
   'Wiring: text → a generation node\'s prompt port; images → ref (references) or first / last (video frames); a director node turns an idea into a storyboard; a subject node (params.name, text = description, params.images = asset ids) can be referenced as @name in any prompt.',
   'Files: upload_asset brings a picture, video or audio in (optionally as an input node). Results are assets: view_asset shows images (and frames of videos) to you.',
@@ -74,6 +80,7 @@ const need = (args: Json, key: string): string => {
 }
 const ids = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 600) : undefined)
 const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…（共 ${t.length} 字）` : t)
+const genId = () => randomBytes(6).toString('hex')
 
 function project(ctx: McpContext, args: Json) {
   const id = need(args, 'project_id')
@@ -142,6 +149,31 @@ function runStates(events: RunEvent[]): Map<string, NodeRunState> {
   return m
 }
 
+/** Sync any completed character identity anchors back onto their @subject nodes even when no browser is open. */
+function syncCompletedCharacterAnchors(ctx: McpContext, projectId: string, states: Map<string, NodeRunState>) {
+  const cur = ctx.store.getProject(projectId)
+  if (!cur) return
+  const byId = new Map(cur.graph.nodes.map((n) => [n.id, n]))
+  let changed = false
+  for (const [nodeId, st] of states.entries()) {
+    if (st.status !== 'done' && st.status !== 'cached') continue
+    const node = byId.get(nodeId)
+    const targetId = node?.data.params?.characterAnchorFor
+    const pic = st.outputs?.out?.find((v) => v.type === 'image')
+    const subject = typeof targetId === 'string' ? byId.get(targetId) : undefined
+    if (!subject || !pic || pic.type !== 'image') continue
+    const data = withCharacterAnchor(subject, { assetId: pic.assetId, mime: pic.mime })
+    if (data) {
+      byId.set(subject.id, { ...subject, data })
+      changed = true
+    }
+  }
+  if (changed) {
+    const saved = ctx.store.saveProject(projectId, { graph: { ...cur.graph, nodes: [...byId.values()] } }, { snapshot: false })!
+    hubFor(ctx.store).emit({ kind: 'project', projectId, rev: saved.updatedAt, source: 'agent' })
+  }
+}
+
 async function waitRun(ctx: McpContext, runId: string, timeoutMs: number): Promise<Json> {
   const info = ctx.engine.runInfo(runId)
   if (!info) return { run_id: runId, status: 'unknown', note: '找不到这次运行（服务重启过，或运行结束超过 10 分钟）。用 get_results 查看结果。' }
@@ -154,8 +186,9 @@ async function waitRun(ctx: McpContext, runId: string, timeoutMs: number): Promi
   }
   const now = ctx.engine.runInfo(runId)!
   const end = now.events.find((e): e is Extract<RunEvent, { kind: 'run-end' }> => e.kind === 'run-end')
-  const graph = ctx.store.getProject(now.projectId)?.graph
   const states = runStates(now.events)
+  if (now.finished) syncCompletedCharacterAnchors(ctx, now.projectId, states)
+  const graph = ctx.store.getProject(now.projectId)?.graph
   const nodes = [...states.entries()].map(([id, st]) => {
     const n = graph?.nodes.find((x) => x.id === id)
     const row: Json = { node_id: id, label: n?.data.label ?? n?.type, status: st.status }
@@ -192,6 +225,18 @@ async function imageForAgent(ctx: McpContext, file: string, mime: string): Promi
     return { type: 'image', data: readFileSync(out).toString('base64'), mimeType: 'image/jpeg' }
   })
 }
+
+function imageOfNode(node: GraphNode, outputs: { nodeId: string; outputs: unknown }[]): SubjectImage | undefined {
+  if (node.type === 'image' && node.data.assetId && node.data.mime) {
+    return { assetId: node.data.assetId, mime: node.data.mime }
+  }
+  const out = (outputs.find((o) => o.nodeId === node.id)?.outputs as NodeOutputs | undefined)?.out
+  const pic = out?.find((v) => v.type === 'image')
+  return pic && pic.type === 'image' ? { assetId: pic.assetId, mime: pic.mime } : undefined
+}
+
+const VALID_TEMPLATES = new Set<string>(CHARACTER_TEMPLATES.map((t) => t.id))
+const VALID_OUTPUTS = new Set<string>(CHARACTER_OUTPUTS.map((o) => o.id))
 
 // ---------------------------------------------------------------- tools
 
@@ -343,6 +388,295 @@ const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'character_studio', title: '角色工坊',
+    description: 'Import a character card (CCv1/v2/v3 JSON, SillyTavern PNG with hidden metadata stripped, Markdown or TXT) or create/expand an @character subject on the canvas, together with consistent character generation nodes (sheet, 1×3 turnaround, front/side/back/portrait, 2×3 expressions, 2×3 emotions, costume details). Pass subject_node_id to update an existing @character and append new generation views without changing its @handle. Never starts paid generation: call estimate and run(confirm_cost: true) afterwards.',
+    inputSchema: {
+      type: 'object', required: ['project_id'],
+      properties: {
+        project_id: projectId,
+        subject_node_id: { type: 'string', description: 'optional: existing subject node id to edit and expand in place' },
+        card_path: { type: 'string', description: 'absolute local path to a .json, .png (CCv2/CCv3 or plain image), .txt, .md, .jpg or .webp file (desktop / local server only)' },
+        card_json: { description: 'CCv1 / CCv2 / CCv3 character card JSON object or JSON string' },
+        card_text: { type: 'string', description: 'plain text or Markdown character profile' },
+        name: { type: 'string', description: 'character name (overrides or supplies the card name)' },
+        description: { type: 'string', description: 'character appearance, clothing and traits (overrides or supplies the card description)' },
+        reference_asset_ids: { type: 'array', items: { type: 'string' }, description: `optional reference image asset ids (up to ${MAX_SUBJECT_IMAGES}); when subject_node_id is given and this is omitted, existing subject images are kept` },
+        template: { type: 'string', enum: CHARACTER_TEMPLATES.map((t) => t.id), description: 'editorial (3:4 artbook) | sci-fi (16:9 game asset sheet) | portrait (16:9 semi-realistic 3D 4-view)' },
+        outputs: { type: 'array', items: { type: 'string', enum: CHARACTER_OUTPUTS.map((o) => o.id) }, description: 'deliverables to create (pass [] to only create/update the @character subject); defaults to ["sheet", "turnaround", "expressions"]' },
+        model: { type: 'string', description: 'optional image model profile id or name (default: first image model)' },
+      },
+    },
+    run: async (a, ctx) => {
+      const p = project(ctx, a)
+      const subjectNodeId = s(a.subject_node_id)?.trim()
+      const existingSubject = subjectNodeId ? p.graph.nodes.find((n) => n.id === subjectNodeId && n.type === 'subject') : undefined
+      if (subjectNodeId && !existingSubject) throw new ToolError(`画布上没有角色主体节点 ${subjectNodeId}`)
+
+      let importedName = ''
+      let importedDesc = ''
+      const cardRefs: SubjectImage[] = []
+
+      const cardPath = s(a.card_path)?.trim()
+      if (cardPath) {
+        if (!ctx.localFiles) throw new ToolError('这个服务不在你的电脑上：请用 card_json / card_text 和 upload_asset 代替 card_path')
+        if (!isAbsolute(cardPath) || !existsSync(cardPath) || !statSync(cardPath).isFile()) {
+          throw new ToolError(`找不到角色卡文件 ${cardPath}（需要绝对路径）`)
+        }
+        if (statSync(cardPath).size > 20 * 1024 * 1024) throw new ToolError('角色卡或参考图不能超过 20 MB')
+        const rawBytes = new Uint8Array(readFileSync(cardPath))
+        const fileName = cardPath.split(/[\\/]/).pop() || 'card'
+        let parsed
+        try { parsed = await parseCharacterCard(new File([rawBytes], fileName)) } catch (e) { throw new ToolError((e as Error).message) }
+        importedName = parsed.name
+        importedDesc = parsed.description
+        if (parsed.reference) {
+          const cleanBytes = Buffer.from(await parsed.reference.arrayBuffer())
+          try {
+            const meta = ctx.assets.put(cleanBytes, parsed.reference.type || 'image/png', parsed.reference.name || fileName)
+            cardRefs.push({ assetId: meta.id, mime: meta.mime })
+          } catch (e) {
+            if (e instanceof QuotaError) throw new ToolError(e.message)
+            throw new ToolError(`无法保存角色参考图：${(e as Error).message}`)
+          }
+        }
+      } else if (a.card_json !== undefined && a.card_json !== null) {
+        if (typeof a.card_json !== 'string' && (typeof a.card_json !== 'object' || Array.isArray(a.card_json))) {
+          throw new ToolError('card_json 需要是角色卡 JSON 对象或字符串')
+        }
+        try {
+          const parsed = parseCharacterJson(a.card_json as string | Record<string, unknown>)
+          importedName = parsed.name
+          importedDesc = parsed.description
+        } catch (e) { throw new ToolError((e as Error).message) }
+      } else if (s(a.card_text)?.trim()) {
+        try {
+          const parsed = parseCharacterText(s(a.card_text)!, s(a.name) || '未命名角色')
+          importedName = parsed.name
+          importedDesc = parsed.description
+        } catch (e) { throw new ToolError((e as Error).message) }
+      }
+
+      const fallbackExistingName = existingSubject
+        ? String(existingSubject.data.label || existingSubject.data.params?.name || '').replace(/^@+/, '').trim()
+        : ''
+      const name = (s(a.name)?.trim() || importedName || fallbackExistingName).slice(0, 120)
+      if (!name) throw new ToolError('缺少角色名称：请提供 name，或导入带角色姓名的角色卡')
+      const description = (s(a.description) !== undefined ? s(a.description)!.trim() : importedDesc || (existingSubject?.data.text ?? '').trim()).slice(0, 12000)
+
+      const explicitRefIds = Array.isArray(a.reference_asset_ids) ? ids(a.reference_asset_ids) ?? [] : undefined
+      const resolvedExplicitRefs: SubjectImage[] = (explicitRefIds ?? []).slice(0, MAX_SUBJECT_IMAGES).map((id) => {
+        const asset = ctx.assets.get(id)
+        if (!asset) throw new ToolError(`找不到参考图素材 ${id}（先用 upload_asset 上传）`)
+        if (!asset.mime.startsWith('image/')) throw new ToolError(`素材 ${id} 是 ${asset.mime}，角色参考图需要是图片`)
+        return { assetId: asset.id, mime: asset.mime }
+      })
+      const existingRefs: SubjectImage[] = existingSubject && explicitRefIds === undefined
+        ? ((Array.isArray(existingSubject.data.params?.images) ? existingSubject.data.params.images : []) as SubjectImage[])
+            .filter((x) => x && typeof x.assetId === 'string' && typeof x.mime === 'string')
+        : []
+      const references = [...cardRefs, ...(explicitRefIds !== undefined ? resolvedExplicitRefs : existingRefs)]
+        .filter((r, i, all) => all.findIndex((x) => x.assetId === r.assetId) === i)
+        .slice(0, MAX_SUBJECT_IMAGES)
+
+      const rawTemplate = s(a.template)?.trim() || 'editorial'
+      if (!VALID_TEMPLATES.has(rawTemplate)) {
+        throw new ToolError(`不支持的 template「${rawTemplate}」（可选：${CHARACTER_TEMPLATES.map((t) => t.id).join(' | ')}）`)
+      }
+      const template = rawTemplate as CharacterTemplateId
+
+      const rawOutputs = a.outputs === undefined
+        ? ['sheet', 'turnaround', 'expressions']
+        : Array.isArray(a.outputs) ? a.outputs.map((x) => String(x)) : null
+      if (!rawOutputs || rawOutputs.some((x) => !VALID_OUTPUTS.has(x))) {
+        throw new ToolError(`outputs 参数无效（可选：${CHARACTER_OUTPUTS.map((o) => o.id).join(' | ')}，或传 [] 仅保存角色）`)
+      }
+      const selectedOutputs = rawOutputs as CharacterOutputId[]
+      if (selectedOutputs.length && !description && !references.length) {
+        throw new ToolError('生成角色视图需要提供角色描述（description / 角色卡）或至少一张参考图')
+      }
+
+      const profileId = s(a.model)?.trim()
+        ? resolveModel(ctx, 'image-gen', a.model).id
+        : ctx.store.listProfiles().find((pr) => pr.kind === 'image')?.id
+
+      const views = characterViews({ name, description }, template, selectedOutputs)
+      const anchor = views.length && !references.length ? characterAnchor({ name, description }, template) : undefined
+
+      if (existingSubject) {
+        const expanded = expandCharacterCanvas(
+          p.graph,
+          existingSubject.id,
+          { name, description, references, outputs: views, anchor, profileId },
+          undefined,
+          genId,
+        )
+        if (expanded.graph.nodes.length > MAX_NODES) throw new ToolError(`添加后画布将超过 ${MAX_NODES} 个节点上限`)
+        saveGraph(ctx, p.id, expanded.graph, 'character_studio')
+        return {
+          subject_node_id: expanded.subjectId,
+          handle: `@${expanded.handle}`,
+          updated_existing: true,
+          reference_count: references.length,
+          ...(expanded.anchorNodeId ? { anchor_node_id: expanded.anchorNodeId } : {}),
+          output_nodes: expanded.outputNodes.map((n, i) => ({
+            node_id: n.id,
+            output: views[i]?.id,
+            label: n.data.label,
+            aspect: views[i]?.aspect,
+          })),
+          initial_run_node_ids: expanded.initialRun,
+          hint: expanded.initialRun.length
+            ? (expanded.anchorNodeId
+                ? '该角色尚无参考图：先用 estimate + run(node_ids: initial_run_node_ids, confirm_cost: true) 生成身份锚点，完成后锚点会自动写入主体并可继续运行其余视图。'
+                : '先调用 estimate 查看费用并征得用户同意，再用 run(node_ids: initial_run_node_ids, confirm_cost: true) 生成角色视图。')
+            : '角色主体已更新；在任何提示词里写 @角色名 即可复用设定与参考图。',
+        }
+      }
+
+      const inUse = new Set(subjectsOf(p.graph).map((sub) => sub.name))
+      const handle = characterHandle(name, inUse)
+      const built = buildCharacterCanvas(
+        { name, description, references, outputs: views, anchor, profileId },
+        handle,
+        { x: 0, y: 0 },
+        genId,
+      )
+      const origin = built.graph.nodes[0]!.position
+      const spot = findFreeSpot(p.graph.nodes, origin, built.graph.nodes[0]!.data.size ?? { w: 340, h: 380 })
+      const shiftedNodes = built.graph.nodes.map((n) => ({
+        ...n,
+        position: { x: n.position.x + spot.x - origin.x, y: n.position.y + spot.y - origin.y },
+      }))
+      const frames = shiftedNodes.filter(isGroup)
+      const restNodes = shiftedNodes.filter((n) => !isGroup(n))
+      const merged: ProjectGraph = {
+        version: 1,
+        nodes: [...frames, ...p.graph.nodes, ...restNodes],
+        edges: [...p.graph.edges, ...built.graph.edges],
+      }
+      if (merged.nodes.length > MAX_NODES) throw new ToolError(`添加后画布将超过 ${MAX_NODES} 个节点上限`)
+      saveGraph(ctx, p.id, merged, 'character_studio')
+      return {
+        subject_node_id: built.subjectId,
+        handle: `@${handle}`,
+        updated_existing: false,
+        reference_count: references.length,
+        ...(built.anchorNodeId ? { anchor_node_id: built.anchorNodeId } : {}),
+        output_nodes: (built.outputNodes ?? []).map((n, i) => ({
+          node_id: n.id,
+          output: views[i]?.id,
+          label: n.data.label,
+          aspect: views[i]?.aspect,
+        })),
+        initial_run_node_ids: built.initialRun,
+        hint: built.initialRun.length
+          ? (built.anchorNodeId
+              ? '该角色尚无参考图：先用 estimate + run(node_ids: initial_run_node_ids, confirm_cost: true) 生成身份锚点，完成后锚点会自动写入主体并可继续运行其余视图。'
+              : '先调用 estimate 查看费用并征得用户同意，再用 run(node_ids: initial_run_node_ids, confirm_cost: true) 生成角色视图。')
+          : '已创建角色主体；在任何提示词里写 @角色名 即可复用设定与参考图。',
+      }
+    },
+  },
+  {
+    name: 'split_character_grid', title: '切分角色视图或宫格',
+    description: 'Slice a multi-panel character sheet or contact sheet on the canvas into standalone image nodes locally with FFmpeg (free, no model call): 1×3 turnaround (正面/侧面/背面), 2×3 expressions, 2×3 emotions, or any rows×cols grid. Optionally backfills open reference slots on the @character subject node so downstream storyboard and video nodes reuse the clean single-angle views.',
+    inputSchema: {
+      type: 'object', required: ['project_id', 'node_id'],
+      properties: {
+        project_id: projectId,
+        node_id: { type: 'string', description: 'an image node or an image-gen node that has an image result' },
+        preset: { type: 'string', enum: Object.keys(CHARACTER_SPLIT_PRESETS), description: 'turnaround (1×3 正/侧/背) | expressions (2×3 六表情) | emotions (2×3 六情绪); defaults to the node\'s own character preset when present' },
+        rows: { type: 'integer', description: '1–8 (used when preset is omitted)' },
+        cols: { type: 'integer', description: '1–8 (used when preset is omitted)' },
+        subject_node_id: { type: 'string', description: 'optional @character subject node id to backfill with sliced images (defaults to the node\'s linked character subject)' },
+        sync_subject: { type: 'boolean', description: 'default true: backfill open reference slots (up to 4) on the linked @character subject' },
+      },
+    },
+    run: async (a, ctx) => {
+      const p = project(ctx, a)
+      const nodeId = need(a, 'node_id')
+      const node = p.graph.nodes.find((n) => n.id === nodeId)
+      if (!node) throw new ToolError(`画布上没有节点 ${nodeId}`)
+      const img = imageOfNode(node, ctx.store.listNodeOutputs(p.id))
+      const asset = img && ctx.assets.get(img.assetId)
+      if (!asset) throw new ToolError('这个节点上还没有图片结果：请先上传图片或运行该生图节点')
+
+      const rawPreset = s(a.preset)?.trim() ?? (isCharacterSplitPreset(node.data.params?.characterSplitPreset) ? node.data.params.characterSplitPreset : undefined)
+      if (rawPreset !== undefined && !isCharacterSplitPreset(rawPreset)) {
+        throw new ToolError(`不支持的 preset「${rawPreset}」（可选：turnaround | expressions | emotions）`)
+      }
+      const preset = rawPreset as CharacterSplitPresetId | undefined
+      if (!preset && (a.rows === undefined || a.cols === undefined)) {
+        throw new ToolError('请指定 preset（turnaround / expressions / emotions），或同时提供 rows 与 cols（1–8）')
+      }
+
+      const linkedSubjectId = s(a.subject_node_id)?.trim()
+        ?? (typeof node.data.params?.characterSubjectId === 'string' ? node.data.params.characterSubjectId : undefined)
+      const subjectNode = linkedSubjectId ? p.graph.nodes.find((n) => n.id === linkedSubjectId && n.type === 'subject') : undefined
+      if (s(a.subject_node_id)?.trim() && !subjectNode) {
+        throw new ToolError(`画布上没有主体节点 ${s(a.subject_node_id)!.trim()}`)
+      }
+      const handle = typeof subjectNode?.data.params?.name === 'string' ? subjectNode.data.params.name : undefined
+      const plan = characterSplitCells(
+        preset ?? { rows: Number(a.rows) || 1, cols: Number(a.cols) || 1 },
+        { handle, sourceLabel: node.data.label },
+      )
+      if (p.graph.nodes.length + plan.cells.length + 1 > MAX_NODES) {
+        throw new ToolError(`切分后画布将超过 ${MAX_NODES} 个节点上限`)
+      }
+
+      try {
+        const { ffmpeg } = await requireFfmpeg()
+        const info = await probe(asset.file)
+        const W = info.width ?? 0, H = info.height ?? 0
+        if (W < plan.cols || H < plan.rows) throw new ToolError('无法读取原图尺寸，或图片尺寸过小无法切分')
+
+        const sliced = await withTemp(ctx.assets.dataDir, async (dir) => {
+          const items: { row: number; col: number; label: string; assetId: string; mime: string }[] = []
+          for (const [i, cell] of plan.cells.entries()) {
+            const sx = Math.round(cell.x * W), sy = Math.round(cell.y * H)
+            const sw = Math.max(1, Math.round((cell.x + cell.w) * W) - sx)
+            const sh = Math.max(1, Math.round((cell.y + cell.h) * H) - sy)
+            const outFile = join(dir, `cell-${i}.png`)
+            const r = await runCmd(
+              ffmpeg,
+              ['-hide_banner', '-loglevel', 'error', '-y', '-i', asset.file, '-frames:v', '1', '-vf', `crop=${sw}:${sh}:${sx}:${sy}`, outFile],
+              { timeoutMs: 60_000 },
+            )
+            if (r.code !== 0) throw new MediaError(`切分第 ${i + 1} 格失败：${r.stderr.slice(-240)}`)
+            const savedAsset = ctx.assets.put(readFileSync(outFile), 'image/png', `${cell.fileStem}.png`)
+            items.push({ row: cell.row, col: cell.col, label: cell.label, assetId: savedAsset.id, mime: savedAsset.mime })
+          }
+          return items
+        })
+
+        const placed = placeSplitNodes(
+          ctx.store.getProject(p.id)!.graph,
+          node.id,
+          { groupLabel: plan.groupLabel, rows: plan.rows, cols: plan.cols, width: W, height: H, items: sliced },
+          { subjectId: a.sync_subject === false ? undefined : subjectNode?.id },
+          genId,
+        )
+        saveGraph(ctx, p.id, placed.graph, 'split_character_grid')
+        return {
+          group_id: placed.groupNode.id,
+          preset: preset ?? null,
+          rows: plan.rows,
+          cols: plan.cols,
+          created_nodes: placed.imageNodes.map((n, i) => ({
+            node_id: n.id,
+            label: n.data.label,
+            asset_id: sliced[i]!.assetId,
+          })),
+          synced_subject_references: placed.syncedReferences,
+        }
+      } catch (e) {
+        if (e instanceof MediaError || e instanceof QuotaError) throw new ToolError(e.message)
+        throw e
+      }
+    },
+  },
+  {
     name: 'import_drama', title: '导入短剧工程',
     description: 'Bring a short-drama project made with the shuohao-skills pipeline onto a canvas: outline / cast / art / script / storyboard JSON (any subset). Characters, scenes and props become subjects (@name), each storyboard segment a group with one keyframe image node per cut and one video node with its prompt (Seedance structure, or the file\'s H3 prompt for MiniMax H3), and an export node with the segments in order. Give the files as JSON objects, or as absolute local paths on this machine.',
     inputSchema: {
@@ -368,7 +702,7 @@ const TOOLS: Tool[] = [
       }
       const r = importDrama(ctx, p.graph, files, a.protocol)
       saveGraph(ctx, p.id, r.graph, 'import_drama')
-      return { imported: r.kinds, ...r.counts, protocol: r.protocol, ...(r.warnings.length ? { warnings: r.warnings } : {}), hint: 'Subjects can get reference pictures in the app (subject node → 生成参考图组); run the keyframes first, then the videos.' }
+      return { imported: r.kinds, ...r.counts, protocol: r.protocol, ...(r.warnings.length ? { warnings: r.warnings } : {}), hint: 'Subjects can get reference pictures in the app (subject node → 生成参考图组 or 角色工坊); run the keyframes first, then the videos.' }
     },
   },
   {
@@ -724,4 +1058,3 @@ export async function handleMcpMessage(msg: unknown, ctx: McpContext): Promise<u
     default: return rpcError(m.id, -32601, `Method not found: ${m.method}`)
   }
 }
-

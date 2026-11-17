@@ -4,6 +4,13 @@ Release notes in English. The Chinese notes are in [CHANGELOG.md](./CHANGELOG.md
 
 From 1.0.0-rc.9 on, every entry is a full translation of the Chinese one. Earlier versions are summarised under [Earlier versions](#earlier-versions-summary).
 
+## [1.0.0-rc.26] — 2026-11-18 (release candidate)
+
+### Added
+- **Edit and expand existing characters in Character Studio**: Open Character Studio directly from any `@character` subject node on the canvas ("角色工坊 · 编辑与扩充" button or right-click menu) or pick an existing `@character` inside Character Studio to refine its profile, update reference images, and append additional turnaround, expression, emotion, or costume detail nodes while keeping its existing `@handle` intact across prompts.
+- **One-click turnaround and expression grid splitting**: Hovering or right-clicking a generated 1×3 turnaround, 2×3 facial expression sheet, or 2×3 emotion sheet offers a one-click split into semantically named standalone image nodes (such as `@character · 正面全身`, `侧面全身`, `背面全身`) and automatically backfills open reference slots on the linked `@character` subject (up to 4 images). Image Tools → Grid Split also gains character presets and optional subject reference sync for any uploaded sheet.
+- **Character Studio MCP tools**: Added `character_studio` (imports local or inline CCv1/v2/v3 JSON, SillyTavern PNGs with hidden metadata stripped, Markdown, or TXT cards; creates or expands `@character` subjects and generation nodes; headlessly syncs completed identity anchors back to subjects) and `split_character_grid` (lossless local FFmpeg slicing of 1×3 turnarounds, 2×3 expression/emotion sheets, or custom grids with automatic subject reference backfill), plus updated exported `SKILL.md` instructions (25 MCP tools total).
+
 ## [1.0.0-rc.25] — 2026-11-17 (release candidate)
 
 ### Fixed

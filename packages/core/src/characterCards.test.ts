@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { ASPECT_RATIOS } from './nodes'
 import {
   CHARACTER_DESCRIPTION_LIMIT, CHARACTER_OUTPUTS, CHARACTER_TEMPLATES,
-  characterAnchor, characterViews, parseCharacterCard,
+  characterAnchor, characterViews, parseCharacterCard, parseCharacterJson, parseCharacterText,
 } from './characterCards'
+import {
+  appendSubjectReferences, buildCharacterCanvas, characterSplitCells, expandCharacterCanvas, placeSplitNodes, remapCharacterAnchor,
+} from './characterCanvas'
 
 const makeJson = (value: unknown) => new File([JSON.stringify(value)], '角色.json', { type: 'application/json' })
 const profile = { name: 'Lin 星澜', description: '{{char}} 身高 173 厘米，雾银发色。', personality: '冷静，温柔', outfit: '冰川蓝夹克' }
@@ -52,6 +55,12 @@ describe('importing character cards', () => {
       })
       expect(JSON.stringify(card)).not.toMatch(/private|https:/)
     }
+    expect(parseCharacterJson({ spec: 'chara_card_v2', data: { name: '白露', description: '青衣少女' } })).toMatchObject({
+      name: '白露', source: 'v2', description: '青衣少女',
+    })
+    expect(parseCharacterText('角色名：沈青瓷\n高马尾剑客')).toMatchObject({
+      name: '沈青瓷', source: 'text',
+    })
   })
 
   it('reads UTF-8 Markdown and BOM-tagged UTF-16 text, with filename fallback', async () => {
@@ -146,5 +155,101 @@ describe('character studio generation prompts', () => {
     expect(characterAnchor(sample, 'sci-fi')).toMatchObject({
       id: 'character-anchor', aspect: '3:4', from: [], prompt: expect.stringContaining('标准 0° 正面'),
     })
+  })
+})
+
+describe('character canvas expansion and split reuse', () => {
+  it('tags splittable outputs, expands an existing subject in place, and keeps its @handle', () => {
+    let seq = 0
+    const nextId = () => String(++seq)
+    const initialViews = characterViews(sample, 'editorial', ['turnaround'])
+    const built = buildCharacterCanvas(
+      { name: '林 星澜', description: sample.description, references: [{ assetId: 'a1', mime: 'image/png' }], outputs: initialViews, profileId: 'p1' },
+      '林_星澜',
+      { x: 0, y: 0 },
+      nextId,
+    )
+    const turnaround = built.graph.nodes.find((n) => n.type === 'image-gen')!
+    expect(turnaround.data.params).toMatchObject({
+      characterSubjectId: built.subjectId,
+      characterSplitPreset: 'turnaround',
+    })
+
+    const moreViews = characterViews({ name: '林 星澜', description: `${sample.description}\n新增冬装设定` }, 'sci-fi', ['expressions', 'emotions'])
+    const expanded = expandCharacterCanvas(
+      built.graph,
+      built.subjectId,
+      { name: '林星澜（冬装）', description: `${sample.description}\n新增冬装设定`, references: [{ assetId: 'a1', mime: 'image/png' }], outputs: moreViews, profileId: 'p1' },
+      undefined,
+      nextId,
+    )
+    expect(expanded.handle).toBe('林_星澜')
+    expect(expanded.graph.nodes.filter((n) => n.type === 'subject')).toHaveLength(1)
+    const updatedSubject = expanded.graph.nodes.find((n) => n.id === built.subjectId)!
+    expect(updatedSubject.data).toMatchObject({
+      label: '林星澜（冬装）',
+      text: expect.stringContaining('新增冬装设定'),
+      params: { name: '林_星澜', images: [{ assetId: 'a1', mime: 'image/png' }] },
+    })
+    expect(expanded.outputNodes).toHaveLength(2)
+    expect(expanded.outputNodes.map((n) => n.data.params?.characterSplitPreset)).toEqual(['expressions', 'emotions'])
+    expect(expanded.addedEdges.every((e) => e.source === built.subjectId && e.targetHandle === 'ref')).toBe(true)
+  })
+
+  it('builds semantic turnaround / expression split cells and backfills subject reference slots up to 4', () => {
+    let seq = 100
+    const nextId = () => String(++seq)
+    const built = buildCharacterCanvas(
+      { name: '林星澜', description: sample.description, references: [{ assetId: 'ref0', mime: 'image/png' }], outputs: characterViews(sample, 'editorial', ['turnaround']) },
+      '林星澜',
+      { x: 0, y: 0 },
+      nextId,
+    )
+    const turnaroundNode = built.graph.nodes.find((n) => n.type === 'image-gen')!
+    const plan = characterSplitCells('turnaround', { handle: '林星澜' })
+    expect(plan).toMatchObject({
+      rows: 1,
+      cols: 3,
+      groupLabel: '@林星澜 · 三视图切分',
+    })
+    expect(plan.cells.map((c) => c.label)).toEqual([
+      '@林星澜 · 正面全身',
+      '@林星澜 · 侧面全身',
+      '@林星澜 · 背面全身',
+    ])
+
+    const placed = placeSplitNodes(
+      built.graph,
+      turnaroundNode.id,
+      {
+        groupLabel: plan.groupLabel,
+        rows: plan.rows,
+        cols: plan.cols,
+        width: 1500,
+        height: 1000,
+        items: plan.cells.map((c, i) => ({ row: c.row, col: c.col, label: c.label, assetId: `split_${i + 1}`, mime: 'image/png' })),
+      },
+      { subjectId: built.subjectId },
+      nextId,
+    )
+    expect(placed.syncedReferences).toBe(3)
+    expect(placed.imageNodes.map((n) => n.data.label)).toEqual([
+      '@林星澜 · 正面全身',
+      '@林星澜 · 侧面全身',
+      '@林星澜 · 背面全身',
+    ])
+    const subjectAfter = placed.graph.nodes.find((n) => n.id === built.subjectId)!
+    expect(subjectAfter.data.params?.images).toEqual([
+      { assetId: 'ref0', mime: 'image/png' },
+      { assetId: 'split_1', mime: 'image/png' },
+      { assetId: 'split_2', mime: 'image/png' },
+      { assetId: 'split_3', mime: 'image/png' },
+    ])
+    expect(appendSubjectReferences(subjectAfter, [{ assetId: 'split_extra', mime: 'image/png' }]).added).toBe(0)
+
+    const remapped = remapCharacterAnchor(turnaroundNode.data, new Map([[built.subjectId, 'n_copy']]))
+    expect(remapped.params?.characterSubjectId).toBe('n_copy')
+    const orphan = remapCharacterAnchor(turnaroundNode.data, new Map())
+    expect(orphan.params?.characterSubjectId).toBeUndefined()
   })
 })
