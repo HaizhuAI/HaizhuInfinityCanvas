@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 
 /**
@@ -10,7 +11,8 @@ import { parse as parseYaml } from 'yaml'
  * <dataDir>/skills/<name>/SKILL.md. Skills here are prompt instructions only — bundled scripts
  * are never executed (or even stored).
  *
- * A skill may come with reference files (references/*.md) that an agent reads on demand. The canvas
+ * A skill may come with reference files (references/*.md, docs/*.md, prompts/*.md, or sibling
+ * companion docs like STANDARDS.md / RECIPES.md) that an agent reads on demand. The canvas
  * calls a model once per node, so those are given to the model together with SKILL.md
  * (`instructions()`). A skill imported from somewhere else keeps its own license; the canvas shows it
  * and stores the skill only in the user's data folder.
@@ -37,14 +39,31 @@ export interface SkillMeta {
   kind?: SkillKind
   /** reference files shipped with the skill (paths relative to its folder) */
   references: string[]
-  /** where it was imported from (a GitHub link) */
+  /** where it was imported from (a GitHub link or local agent skills directory) */
   sourceUrl?: string
 }
 
 export interface Skill extends SkillMeta { body: string }
 
+export interface ParseSkillOptions {
+  /** Tolerate third-party community quirks (uppercase/underscored names, missing frontmatter, long descriptions). */
+  lenient?: boolean
+  fallbackName?: string
+}
+
 const NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const MAX_BYTES = 256 * 1024
+
+export function normalizeSkillName(raw: string, fallback = 'imported-skill'): string {
+  const slug = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64)
+    .replace(/-+$/g, '')
+  return slug && NAME_RE.test(slug) ? slug : fallback
+}
 
 export function validateName(name: unknown): string {
   if (typeof name !== 'string' || name.length < 1 || name.length > 64 || !NAME_RE.test(name))
@@ -52,36 +71,143 @@ export function validateName(name: unknown): string {
   return name
 }
 
+/**
+ * Repair common unquoted `: ` values inside third-party YAML frontmatter (e.g.
+ * `description: Use when: user asks for Seedance 2.0: cinematic video`) without touching nested maps or block scalars.
+ */
+export function repairYamlFrontmatter(yamlText: string): string {
+  return yamlText
+    .split(/\r?\n/)
+    .map((line) => {
+      const m = /^([ \t]*[A-Za-z0-9_-]+:[ \t]+)(.+)$/.exec(line)
+      if (!m) return line
+      const val = m[2]!.trim()
+      if (!val || /^["'|>\[{]/.test(val) || !val.includes(': ')) return line
+      return `${m[1]}"${val.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+    })
+    .join('\n')
+}
+
+function firstSummaryLine(body: string, fallback: string): string {
+  for (const raw of body.split(/\r?\n/)) {
+    const clean = raw.replace(/^#+\s*/, '').trim()
+    if (clean && !clean.startsWith('```') && !clean.startsWith('---')) {
+      return clean.slice(0, 300)
+    }
+  }
+  return fallback
+}
+
 /** Parse and validate a SKILL.md. `dirName`, when given, must equal the frontmatter name (spec rule). */
-export function parseSkill(text: string, source: SkillMeta['source'], dirName?: string): Skill {
+export function parseSkill(text: string, source: SkillMeta['source'], dirName?: string, opts?: ParseSkillOptions): Skill {
   if (Buffer.byteLength(text, 'utf8') > MAX_BYTES) throw new SkillError('SKILL.md 超过 256 KB')
-  const m = /^﻿?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/.exec(text)
-  if (!m) throw new SkillError('SKILL.md 必须以 YAML frontmatter（--- … ---）开头')
+  const lenient = !!opts?.lenient
+  const m = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/.exec(text)
+  if (!m) {
+    if (!lenient) throw new SkillError('SKILL.md 必须以 YAML frontmatter（--- … ---）开头')
+    const body = text.replace(/^\uFEFF/, '').trim()
+    if (!body) throw new SkillError('SKILL.md 正文（指令）不能为空')
+    const rawFallback = opts?.fallbackName || dirName || 'imported-skill'
+    const name = normalizeSkillName(rawFallback)
+    const heading = /^#\s+(.+)$/m.exec(body)?.[1]?.trim()
+    const label = (heading || rawFallback).slice(0, 48)
+    const description = firstSummaryLine(body, `${label} 创作技能`)
+    return {
+      name,
+      description,
+      source,
+      metadata: label !== name ? { 'hzc-label': label } : {},
+      body,
+      label,
+      kind: guessKind({ name, description }),
+      references: [],
+    }
+  }
+
   let fm: unknown
-  try { fm = parseYaml(m[1]!) } catch (e) { throw new SkillError(`frontmatter 不是合法的 YAML：${(e as Error).message}`) }
+  try {
+    fm = parseYaml(m[1]!)
+  } catch (e) {
+    try {
+      fm = parseYaml(repairYamlFrontmatter(m[1]!))
+    } catch {
+      throw new SkillError(`frontmatter 不是合法的 YAML：${(e as Error).message}`)
+    }
+  }
   if (!fm || typeof fm !== 'object' || Array.isArray(fm)) throw new SkillError('frontmatter 必须是键值对')
   const f = fm as Record<string, unknown>
-  const name = validateName(f.name)
-  if (dirName !== undefined && dirName !== name) throw new SkillError(`name「${name}」必须与所在文件夹名「${dirName}」一致`)
-  if (typeof f.description !== 'string' || !f.description.trim() || f.description.length > 1024)
-    throw new SkillError('description 必填，且不超过 1024 个字符')
-  if (f.compatibility !== undefined && (typeof f.compatibility !== 'string' || f.compatibility.length > 500))
-    throw new SkillError('compatibility 不超过 500 个字符')
-  const metadata: Record<string, string> = {}
-  if (f.metadata !== undefined) {
-    if (!f.metadata || typeof f.metadata !== 'object' || Array.isArray(f.metadata)) throw new SkillError('metadata 必须是键值对')
-    for (const [k, v] of Object.entries(f.metadata as Record<string, unknown>)) metadata[k] = String(v)
+
+  let name: string
+  let inferredLabel: string | undefined
+  if (lenient) {
+    const rawName = typeof f.name === 'string' && f.name.trim() ? f.name.trim() : (opts?.fallbackName || dirName || 'imported-skill')
+    name = normalizeSkillName(rawName, normalizeSkillName(opts?.fallbackName || dirName || 'imported-skill'))
+    if (typeof f.name === 'string' && f.name.trim() && f.name.trim() !== name) {
+      inferredLabel = f.name.trim().slice(0, 48)
+    }
+  } else {
+    name = validateName(f.name)
+    if (dirName !== undefined && dirName !== name) throw new SkillError(`name「${name}」必须与所在文件夹名「${dirName}」一致`)
   }
+
   const body = m[2]!.trim()
   if (!body) throw new SkillError('SKILL.md 正文（指令）不能为空')
+
+  let description: string
+  if (lenient) {
+    const rawDesc = typeof f.description === 'string' && f.description.trim()
+      ? f.description.trim()
+      : firstSummaryLine(body, `${inferredLabel || name} 技能`)
+    description = rawDesc.slice(0, 1024)
+  } else {
+    if (typeof f.description !== 'string' || !f.description.trim() || f.description.length > 1024)
+      throw new SkillError('description 必填，且不超过 1024 个字符')
+    description = f.description.trim()
+  }
+
+  if (!lenient && f.compatibility !== undefined && (typeof f.compatibility !== 'string' || f.compatibility.length > 500))
+    throw new SkillError('compatibility 不超过 500 个字符')
+  const compatibility = typeof f.compatibility === 'string' ? f.compatibility.slice(0, 500) : undefined
+
+  const metadata: Record<string, string> = {}
+  if (f.metadata !== undefined) {
+    if (!f.metadata || typeof f.metadata !== 'object' || Array.isArray(f.metadata)) {
+      if (!lenient) throw new SkillError('metadata 必须是键值对')
+    } else {
+      for (const [k, v] of Object.entries(f.metadata as Record<string, unknown>)) {
+        metadata[k] = typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v)
+      }
+    }
+  }
+  if (inferredLabel && !metadata['hzc-label']) metadata['hzc-label'] = inferredLabel
+
   return {
-    name, description: f.description.trim(), source, metadata, body,
+    name,
+    description,
+    source,
+    metadata,
+    body,
     license: typeof f.license === 'string' ? f.license : undefined,
-    compatibility: typeof f.compatibility !== 'undefined' ? (f.compatibility as string) : undefined,
-    label: metadata['hzc-label'] || name,
-    kind: isSkillKind(metadata['hzc-kind']) ? metadata['hzc-kind'] : undefined,
+    compatibility,
+    label: metadata['hzc-label'] || (typeof f.title === 'string' && f.title.trim() ? f.title.trim().slice(0, 48) : '') || name,
+    kind: isSkillKind(metadata['hzc-kind']) ? metadata['hzc-kind'] : isSkillKind(f.kind) ? f.kind : undefined,
     references: [],
   }
+}
+
+/** Serialize normalized frontmatter + body back to a canonical SKILL.md so readFromRoot always loads cleanly. */
+function serializeCanonicalSkill(s: Skill): string {
+  const lines = ['---', `name: ${s.name}`, `description: ${JSON.stringify(s.description)}`]
+  if (s.license) lines.push(`license: ${JSON.stringify(s.license)}`)
+  if (s.compatibility) lines.push(`compatibility: ${JSON.stringify(s.compatibility)}`)
+  if (Object.keys(s.metadata).length) {
+    lines.push('metadata:')
+    for (const [k, v] of Object.entries(s.metadata)) {
+      if (/^[A-Za-z0-9_-]+$/.test(k)) lines.push(`  ${k}: ${JSON.stringify(v)}`)
+    }
+  }
+  lines.push('---', '', s.body, '')
+  return lines.join('\n')
 }
 
 /** Recognise the common licenses from a LICENSE file's text (for display; not legal advice). */
@@ -103,39 +229,107 @@ export function detectLicense(text: string): string {
 export function guessKind(s: Pick<SkillMeta, 'name' | 'description'>): SkillKind | undefined {
   const t = `${s.name} ${s.description}`
   if (/反推|reverse|image[- ]?to[- ]?prompt|prompts? from (?:an? |the )?(?:reference )?images?/i.test(t)) return 'image-reverse'
-  if (/导演|分镜|剧本|storyboard|director|screenplay/i.test(t)) return 'director'
-  if (/提示词|prompt/i.test(t)) return 'prompt'
+  if (/导演|分镜|剧本|漫剧|短剧|storyboard|director|screenplay|shot[- ]?list/i.test(t)) return 'director'
+  if (/提示词|润色|改写|衔接|prompt/i.test(t)) return 'prompt'
   return undefined
 }
 
-/** what may be stored from an imported skill folder: its instructions, references and license — no scripts */
-const KEEP = /^(?:SKILL\.md|(?:LICEN[CS]E|COPYING|README)(?:\.(?:md|txt))?|references\/(?:[A-Za-z0-9._-]+\/){0,3}[A-Za-z0-9._-]+\.(?:md|txt))$/
+/**
+ * What may be stored from an imported skill folder: SKILL.md, LICENSE/README, references/*.md|txt,
+ * docs|prompts|rules/*.md|txt, and root-level companion Markdown docs (e.g. STANDARDS.md, RECIPES.md) — never scripts.
+ */
+const KEEP = /^(?:SKILL\.md|(?:LICEN[CS]E|COPYING|README|CHANGELOG)(?:\.(?:md|txt))?|(?:references|docs|prompts|rules|examples)\/(?:[A-Za-z0-9._\u4e00-\u9fa5-]+\/){0,3}[A-Za-z0-9._\u4e00-\u9fa5-]+\.(?:md|txt)|[A-Za-z0-9._\u4e00-\u9fa5-]+\.md)$/i
+const NON_REF_ROOT = /^(?:SKILL\.md|(?:LICEN[CS]E|COPYING|README|CHANGELOG)(?:\.(?:md|txt))?)$/i
 const MAX_FILES = 64
 const MAX_TOTAL = 2 * 1024 * 1024
 const MAX_INSTRUCTIONS = 512 * 1024
 
 export interface SkillFile { path: string; data: Buffer | string }
-interface Sidecar { kind?: SkillKind; sourceUrl?: string; importedAt?: string; label?: string }
+interface Sidecar { kind?: SkillKind; sourceUrl?: string; importedAt?: string; label?: string; license?: string }
 
-/** a display name some skills ship for agent apps (agents/openai.yaml → interface.display_name) */
-function displayName(files: SkillFile[]): string | undefined {
-  const f = files.find((x) => x.path.replace(/^\.\//, '') === 'agents/openai.yaml')
-  if (!f) return undefined
-  try {
-    const y = parseYaml(typeof f.data === 'string' ? f.data : f.data.toString('utf8')) as { interface?: { display_name?: unknown } } | null
-    const n = y?.interface?.display_name
-    return typeof n === 'string' && n.trim() && n.length <= 40 ? n.trim() : undefined
-  } catch { return undefined }
+/** Extract optional display label / license / synthesized SKILL.md from companion manifests (openai.yaml, aid-skill.json, plugin.json). */
+function inspectCompanionManifests(files: SkillFile[], fallbackName?: string): {
+  label?: string
+  license?: string
+  synthesizedSkillMd?: string
+} {
+  let label: string | undefined
+  let license: string | undefined
+  let synthesizedSkillMd: string | undefined
+
+  const findFile = (names: string[]) =>
+    files.find((x) => names.includes(x.path.replace(/^\.\//, '').replace(/\\/g, '/')))
+
+  const openaiYaml = findFile(['agents/openai.yaml', 'openai.yaml'])
+  if (openaiYaml) {
+    try {
+      const y = parseYaml(typeof openaiYaml.data === 'string' ? openaiYaml.data : openaiYaml.data.toString('utf8')) as { interface?: { display_name?: unknown } } | null
+      const n = y?.interface?.display_name
+      if (typeof n === 'string' && n.trim() && n.length <= 48) label = n.trim()
+    } catch { /* ignore */ }
+  }
+
+  const aidJson = findFile(['aid-skill.json'])
+  if (aidJson) {
+    try {
+      const j = JSON.parse(typeof aidJson.data === 'string' ? aidJson.data : aidJson.data.toString('utf8')) as Record<string, unknown>
+      if (!label && typeof j.name === 'string' && j.name.trim()) label = j.name.trim().slice(0, 48)
+      if (typeof j.license === 'string' && j.license.trim()) license = j.license.trim().slice(0, 40)
+      if (typeof j.systemPrompt === 'string' && j.systemPrompt.trim()) {
+        const slug = normalizeSkillName(typeof j.id === 'string' ? j.id : (label || fallbackName || 'aid-skill'))
+        const desc = (typeof j.description === 'string' && j.description.trim() ? j.description.trim() : `${label || slug} 创作技能`).slice(0, 1024)
+        synthesizedSkillMd = [
+          '---',
+          `name: ${slug}`,
+          `description: ${JSON.stringify(desc)}`,
+          ...(label ? ['metadata:', `  hzc-label: ${JSON.stringify(label)}`] : []),
+          '---',
+          '',
+          j.systemPrompt.trim(),
+          '',
+        ].join('\n')
+      }
+    } catch { /* ignore */ }
+  }
+
+  const pluginJson = findFile(['plugin.json', '.claude-plugin/plugin.json', '.codex-plugin/plugin.json'])
+  if (pluginJson) {
+    try {
+      const p = JSON.parse(typeof pluginJson.data === 'string' ? pluginJson.data : pluginJson.data.toString('utf8')) as Record<string, unknown>
+      const iface = p.interface && typeof p.interface === 'object' ? (p.interface as Record<string, unknown>) : undefined
+      const disp = typeof iface?.displayName === 'string' ? iface.displayName : typeof p.displayName === 'string' ? p.displayName : undefined
+      if (!label && disp && disp.trim()) label = disp.trim().slice(0, 48)
+      if (!license && typeof p.license === 'string' && p.license.trim()) license = p.license.trim().slice(0, 40)
+    } catch { /* ignore */ }
+  }
+
+  return { label, license, synthesizedSkillMd }
 }
 
-function listRefs(dir: string, rel = 'references'): string[] {
+function listRefsInSubdir(dir: string, rel: string): string[] {
   const abs = join(dir, rel)
   if (!existsSync(abs)) return []
   const out: string[] = []
   for (const d of readdirSync(abs, { withFileTypes: true })) {
     const p = `${rel}/${d.name}`
-    if (d.isDirectory()) out.push(...listRefs(dir, p))
+    if (d.isDirectory()) out.push(...listRefsInSubdir(dir, p))
     else if (KEEP.test(p)) out.push(p)
+  }
+  return out.sort()
+}
+
+function listRefs(dir: string): string[] {
+  const out: string[] = []
+  for (const sub of ['references', 'docs', 'prompts', 'rules', 'examples']) {
+    out.push(...listRefsInSubdir(dir, sub))
+  }
+  if (existsSync(dir)) {
+    for (const d of readdirSync(dir, { withFileTypes: true })) {
+      if (!d.isFile()) continue
+      if (!d.name.toLowerCase().endsWith('.md')) continue
+      if (NON_REF_ROOT.test(d.name)) continue
+      if (KEEP.test(d.name)) out.push(d.name)
+    }
   }
   return out.sort()
 }
@@ -181,7 +375,7 @@ export class SkillStore {
       kind: isSkillKind(side.kind) ? side.kind : s.kind,
       label: s.metadata['hzc-label'] || (typeof side.label === 'string' && side.label) || s.label,
       sourceUrl: typeof side.sourceUrl === 'string' ? side.sourceUrl : undefined,
-      license: s.license ?? licenseFile(dir),
+      license: s.license ?? side.license ?? licenseFile(dir),
       references: listRefs(dir),
     }
   }
@@ -211,7 +405,11 @@ export class SkillStore {
     if (!s) return undefined
     if (!s.references.length) return s.body
     const dir = this.dirs.get(`${s.source}:${s.name}`)!
-    const at = (ref: string) => { const i = s.body.indexOf(ref.replace(/^references\//, '')); return i < 0 ? Infinity : i }
+    const at = (ref: string) => {
+      const short = ref.replace(/^(?:references|docs|prompts|rules|examples)\//, '')
+      const i = s.body.indexOf(short)
+      return i < 0 ? Infinity : i
+    }
     const refs = [...s.references].sort((a, b) => at(a) - at(b) || a.localeCompare(b))
     const parts = [s.body, '', '---', '以下是这个 Skill 附带的参考文件。它们原本按需读取，这里一次全部给出；请按上面正文的说明决定何时使用哪一份。']
     let size = Buffer.byteLength(s.body)
@@ -249,33 +447,48 @@ export class SkillStore {
   }
 
   /** Save a user (or platform) skill from SKILL.md text. Name comes from the validated frontmatter (no path tricks). */
-  import(text: string, opts: { kind?: SkillKind; target?: 'user' | 'platform' } = {}): Skill {
+  import(text: string, opts: { kind?: SkillKind; target?: 'user' | 'platform'; lenient?: boolean; fallbackName?: string } = {}): Skill {
     return this.importFiles([{ path: 'SKILL.md', data: text }], opts)
   }
 
   /**
    * Save a skill from the files of its folder (paths relative to the folder). Only SKILL.md,
-   * references/*.md|txt and LICENSE / README are kept; anything else (scripts, images) is dropped.
+   * companion Markdown/txt references and LICENSE / README are kept; anything else (scripts, binaries) is dropped.
    * Importing a skill with the name of an existing skill of the same tier replaces it (an update).
    */
-  importFiles(files: SkillFile[], opts: { kind?: SkillKind; sourceUrl?: string; target?: 'user' | 'platform' } = {}): Skill {
+  importFiles(
+    files: SkillFile[],
+    opts: { kind?: SkillKind; sourceUrl?: string; target?: 'user' | 'platform'; lenient?: boolean; fallbackName?: string } = {},
+  ): Skill {
     const target = opts.target ?? 'user'
     const rootDir = target === 'platform' ? this.platformDir : this.userDir
     if (!rootDir) throw new SkillError('当前服务端未启用平台预置 Skill 目录')
+
+    const companion = inspectCompanionManifests(files, opts.fallbackName)
     const kept = new Map<string, Buffer>()
     let total = 0
     for (const f of files) {
-      const path = f.path.replace(/^\.\//, '')
-      if (!KEEP.test(path) || path.split('/').some((seg) => seg === '..' || seg === '.')) continue
+      const rawPath = f.path.replace(/\\/g, '/').replace(/^\.\//, '')
+      const canonicalPath = /^skill\.md$/i.test(rawPath) ? 'SKILL.md' : rawPath
+      if (!KEEP.test(canonicalPath) || canonicalPath.split('/').some((seg) => seg === '..' || seg === '.' || seg.startsWith('._'))) continue
       const data = typeof f.data === 'string' ? Buffer.from(f.data, 'utf8') : f.data
-      if (data.length > MAX_BYTES) throw new SkillError(`${path} 超过 256 KB`)
+      if (data.length > MAX_BYTES) throw new SkillError(`${canonicalPath} 超过 256 KB`)
       total += data.length
       if (kept.size >= MAX_FILES || total > MAX_TOTAL) throw new SkillError('这个 Skill 的文件太多或太大（最多 64 个文件、共 2 MB）')
-      kept.set(path, data)
+      kept.set(canonicalPath, data)
+    }
+    if (!kept.has('SKILL.md') && companion.synthesizedSkillMd) {
+      kept.set('SKILL.md', Buffer.from(companion.synthesizedSkillMd, 'utf8'))
     }
     const md = kept.get('SKILL.md')
     if (!md) throw new SkillError('没有找到 SKILL.md')
-    const s = parseSkill(md.toString('utf8'), target)
+    const s = parseSkill(md.toString('utf8'), target, undefined, {
+      lenient: opts.lenient,
+      fallbackName: opts.fallbackName,
+    })
+    if (opts.lenient) {
+      kept.set('SKILL.md', Buffer.from(serializeCanonicalSkill(s), 'utf8'))
+    }
     if (this.builtin.has(s.name)) throw new SkillError(`「${s.name}」与内置 Skill 同名，请改一个 name`)
     if (target === 'user' && this.readPlatform(s.name)) throw new SkillError(`「${s.name}」与平台预置 Skill 同名，请改一个 name`)
     // write to a fresh folder, then swap it in: a failed import never leaves half a skill behind
@@ -286,7 +499,13 @@ export class SkillStore {
         mkdirSync(dirname(join(tmp, path)), { recursive: true })
         writeFileSync(join(tmp, path), data)
       }
-      const side: Sidecar = { kind: opts.kind ?? s.kind ?? guessKind(s), sourceUrl: opts.sourceUrl, importedAt: new Date().toISOString(), label: displayName(files) }
+      const side: Sidecar = {
+        kind: opts.kind ?? s.kind ?? guessKind(s),
+        sourceUrl: opts.sourceUrl,
+        importedAt: new Date().toISOString(),
+        label: companion.label,
+        license: companion.license,
+      }
       writeFileSync(join(tmp, 'hzc.json'), JSON.stringify(side, null, 2))
       if (existsSync(dir)) rmSync(dir, { recursive: true, force: true })
       renameSync(tmp, dir)
@@ -322,4 +541,167 @@ export class SkillStore {
     rmSync(dir, { recursive: true, force: true })
     return true
   }
+}
+
+/* ------------------------------------------------------------------ Local Agent Skill Discovery (Desktop / Local Mode) */
+
+export interface LocalSkillRoot {
+  tool: string
+  dir: string
+}
+
+export interface DiscoveredLocalSkill {
+  name: string
+  label: string
+  description: string
+  kind?: SkillKind
+  sourceTool: string
+  dir: string
+  installed: boolean
+}
+
+export function defaultLocalSkillRoots(home = homedir()): LocalSkillRoot[] {
+  return [
+    { tool: 'Claude Code', dir: join(home, '.claude', 'skills') },
+    { tool: 'Codex', dir: join(home, '.codex', 'skills') },
+    { tool: 'Agent Skills', dir: join(home, '.agents', 'skills') },
+    { tool: 'Cursor', dir: join(home, '.cursor', 'skills') },
+    { tool: 'Antigravity', dir: join(home, '.gemini', 'antigravity', 'skills') },
+  ]
+}
+
+function findSkillFileInDir(dir: string): string | undefined {
+  for (const n of ['SKILL.md', 'skill.md', 'aid-skill.json']) {
+    const p = join(dir, n)
+    if (existsSync(p) && statSync(p).isFile()) return p
+  }
+  return undefined
+}
+
+/** Read-only scan of standard local agent skill folders (`~/.claude/skills`, `~/.codex/skills`, `~/.agents/skills`, etc.). */
+export function discoverLocalSkills(store: SkillStore, customRoots?: LocalSkillRoot[]): DiscoveredLocalSkill[] {
+  const roots = customRoots ?? defaultLocalSkillRoots()
+  const existing = new Set(store.list().map((s) => s.name))
+  const found: DiscoveredLocalSkill[] = []
+  const seenDirs = new Set<string>()
+
+  const inspectDir = (dir: string, tool: string) => {
+    let real: string
+    try { real = realpathSync(dir) } catch { return }
+    if (seenDirs.has(real)) return
+    const entryFile = findSkillFileInDir(real)
+    if (!entryFile) return
+    seenDirs.add(real)
+    const folder = basename(real)
+    try {
+      if (entryFile.endsWith('.json')) {
+        const raw = JSON.parse(readFileSync(entryFile, 'utf8')) as Record<string, unknown>
+        if (typeof raw.systemPrompt !== 'string' || !raw.systemPrompt.trim()) return
+        const name = normalizeSkillName(typeof raw.id === 'string' ? raw.id : folder)
+        const label = (typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : name).slice(0, 48)
+        const description = (typeof raw.description === 'string' && raw.description.trim() ? raw.description.trim() : firstSummaryLine(raw.systemPrompt, label)).slice(0, 240)
+        found.push({
+          name,
+          label,
+          description,
+          kind: guessKind({ name, description }),
+          sourceTool: tool,
+          dir: real,
+          installed: existing.has(name),
+        })
+      } else {
+        const s = parseSkill(readFileSync(entryFile, 'utf8'), 'user', undefined, { lenient: true, fallbackName: folder })
+        found.push({
+          name: s.name,
+          label: s.label,
+          description: s.description.slice(0, 240),
+          kind: s.kind ?? guessKind(s),
+          sourceTool: tool,
+          dir: real,
+          installed: existing.has(s.name),
+        })
+      }
+    } catch { /* unreadable or invalid skill folder: skip quietly */ }
+  }
+
+  for (const r of roots) {
+    if (!existsSync(r.dir)) continue
+    let entries
+    try { entries = readdirSync(r.dir, { withFileTypes: true }) } catch { continue }
+    for (const d1 of entries.slice(0, 120)) {
+      if (d1.name.startsWith('.')) continue
+      const p1 = join(r.dir, d1.name)
+      try {
+        if (!statSync(p1).isDirectory()) continue
+      } catch { continue }
+      if (findSkillFileInDir(p1)) {
+        inspectDir(p1, r.tool)
+        continue
+      }
+      // Also scan 1 nested category level (e.g. ~/.agents/skills/creative/my-skill/SKILL.md)
+      let sub
+      try { sub = readdirSync(p1, { withFileTypes: true }) } catch { continue }
+      for (const d2 of sub.slice(0, 60)) {
+        if (d2.name.startsWith('.')) continue
+        const p2 = join(p1, d2.name)
+        try {
+          if (statSync(p2).isDirectory() && findSkillFileInDir(p2)) inspectDir(p2, r.tool)
+        } catch { /* ignore */ }
+      }
+    }
+  }
+
+  return found.sort((a, b) => a.sourceTool.localeCompare(b.sourceTool) || a.name.localeCompare(b.name))
+}
+
+function collectSafeSkillFiles(rootDir: string, rel = ''): SkillFile[] {
+  const cur = rel ? join(rootDir, rel) : rootDir
+  const out: SkillFile[] = []
+  for (const d of readdirSync(cur, { withFileTypes: true })) {
+    if (d.name.startsWith('.') && d.name !== '.claude-plugin' && d.name !== '.codex-plugin') continue
+    const relPath = rel ? `${rel}/${d.name}` : d.name
+    const full = join(cur, d.name)
+    try {
+      const lst = lstatSync(full)
+      if (lst.isSymbolicLink()) continue
+      if (lst.isDirectory()) {
+        if (rel.split('/').length < 4) out.push(...collectSafeSkillFiles(rootDir, relPath))
+      } else if (lst.isFile() && lst.size <= MAX_BYTES) {
+        if (KEEP.test(relPath) || ['aid-skill.json', 'plugin.json', 'agents/openai.yaml', '.claude-plugin/plugin.json', '.codex-plugin/plugin.json'].includes(relPath)) {
+          out.push({ path: relPath, data: readFileSync(full) })
+        }
+      }
+    } catch { /* ignore */ }
+  }
+  return out
+}
+
+/** Import one discovered local skill directory, strictly confined inside the allowed discovery roots. */
+export function importLocalSkill(
+  store: SkillStore,
+  targetDir: string,
+  opts: { kind?: SkillKind; customRoots?: LocalSkillRoot[] } = {},
+): Skill {
+  const roots = (opts.customRoots ?? defaultLocalSkillRoots())
+    .filter((r) => existsSync(r.dir))
+    .flatMap((r) => {
+      try { return [{ tool: r.tool, real: realpathSync(resolve(r.dir)) }] } catch { return [] }
+    })
+  let realTarget: string
+  try {
+    realTarget = realpathSync(resolve(targetDir))
+  } catch {
+    throw new SkillError('找不到这个本地 Skill 目录')
+  }
+  const matchedRoot = roots.find((r) => realTarget.startsWith(r.real + sep))
+  if (!matchedRoot) {
+    throw new SkillError('安全限制：只能导入标准本地 Agent 技能目录（~/.claude/skills、~/.codex/skills、~/.agents/skills 等）下的 Skill')
+  }
+  const files = collectSafeSkillFiles(realTarget)
+  return store.importFiles(files, {
+    kind: opts.kind,
+    lenient: true,
+    fallbackName: basename(realTarget),
+    sourceUrl: `local:${matchedRoot.tool}/${basename(realTarget)}`,
+  })
 }

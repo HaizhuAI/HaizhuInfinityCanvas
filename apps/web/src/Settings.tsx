@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bot, Check, Copy, Eye, EyeOff, Boxes, ChevronRight, CircleUser, LogOut, MonitorSmartphone, Palette, ShieldCheck, CircleAlert, CircleCheck, Clapperboard, Cpu, ExternalLink, Download, FileArchive, FileUp, Info, KeyRound, LoaderCircle, Pencil, PlugZap, Plus, RefreshCw, ScanSearch, Trash, X } from 'lucide-react'
-import { ADAPTER_LABEL, ADAPTERS, MODEL_KINDS, type AdapterId, type ModelKind, type ModelProfileInput, type ModelProfilePublic } from '@hzc/core'
+import { Bot, Check, Copy, Eye, EyeOff, Boxes, ChevronRight, CircleUser, FolderSearch, LogOut, MonitorSmartphone, Palette, Puzzle, ShieldCheck, CircleAlert, CircleCheck, Clapperboard, Cpu, ExternalLink, Download, FileArchive, FileUp, Info, KeyRound, LoaderCircle, Pencil, PlugZap, Plus, RefreshCw, ScanSearch, Trash, X } from 'lucide-react'
+import { ADAPTER_LABEL, ADAPTERS, MODEL_KINDS, type AdapterId, type ModelKind, type ModelProfileInput, type ModelProfilePublic, type PluginSummary } from '@hzc/core'
 import { GROUP_LABEL, PRESETS, presetOf, type Preset, type PresetGroup, type PresetTarget } from './presets'
-import { api, auth, getToken, setToken, type AgentAccessState, type ConnTest, type SkillKind, type SkillMeta, diagnosticsUrl } from './api'
+import { api, auth, getToken, setToken, type AgentAccessState, type ConnTest, type DiscoveredLocalSkill, type SkillKind, type SkillMeta, diagnosticsUrl } from './api'
 import { useEscape } from './Overlays'
 import { KIND_COLOR, KIND_ICON, KIND_LABEL } from './icons'
 import { enterOverlay, motionEnabled, setMotionEnabled } from './motion'
@@ -59,7 +59,12 @@ function ProfileForm({ initial, onDone }: { initial: FormState; onDone: (created
   async function runTest() {
     setTest({ status: 'busy' })
     try {
-      setTest(await api.testProfile({ adapter: form.adapter, endpoint: form.endpoint, apiKey: form.apiKey || undefined, profileId: form.id }))
+      let pluginId: string | undefined
+      try {
+        const d = JSON.parse(form.defaultsText || '{}') as { _plugin?: unknown }
+        if (typeof d?._plugin === 'string') pluginId = d._plugin
+      } catch { /* ignore */ }
+      setTest(await api.testProfile({ adapter: form.adapter, endpoint: form.endpoint, apiKey: form.apiKey || undefined, profileId: form.id, pluginId }))
     } catch (e) { setTest({ status: 'error', message: (e as Error).message }) }
   }
 
@@ -208,7 +213,7 @@ function ProfileForm({ initial, onDone }: { initial: FormState; onDone: (created
               let obj: Record<string, unknown> | null = null
               try { const v = JSON.parse(form.defaultsText || '{}') as unknown; if (v && typeof v === 'object' && !Array.isArray(v)) obj = v as Record<string, unknown> } catch { /* invalid JSON: edit it below */ }
               const cur = obj && typeof obj._concurrency === 'number' ? String(obj._concurrency) : ''
-              const local = form.adapter === 'ollama'
+              const local = form.adapter === 'ollama' || form.adapter === 'comfyui'
               return (
                 <label className="field"><span>同时运行</span>
                   <select value={cur} disabled={!obj} data-testid="pf-concurrency"
@@ -303,6 +308,170 @@ function ProfilesPane({ addKind }: { addKind?: ModelKind }) {
   )
 }
 
+function PluginsPane({ onSwitchProfiles }: { onSwitchProfiles: () => void }) {
+  const { plugins, canManagePlugins, loadPlugins, loadProfiles, bindUnbound, showToast, edition } = useStore()
+  const [url, setUrl] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [err, setErr] = useState('')
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => { void loadPlugins().catch(() => undefined) }, [loadPlugins])
+
+  async function handleUpload(f: File) {
+    setErr(''); setBusy('upload')
+    try {
+      const res = await api.importPluginFile(f)
+      await loadPlugins()
+      showToast(res.count > 1 ? `已批量导入 ${res.count} 个插件/工作流` : `已导入插件「${res.plugin.name}」`)
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function handleImportUrl() {
+    if (!url.trim()) return
+    setErr(''); setBusy('url')
+    try {
+      const res = await api.importPluginUrl(url.trim())
+      await loadPlugins()
+      setUrl('')
+      showToast(res.count > 1 ? `已从 GitHub 导入 ${res.count} 个插件/工作流` : `已从 GitHub 导入「${res.plugin.name}」`)
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function usePlugin(p: PluginSummary) {
+    setErr(''); setBusy(`use:${p.id}`)
+    try {
+      const created = await api.createProfileFromPlugin(p.id)
+      await loadProfiles()
+      const bound = bindUnbound(created.kind, created.id)
+      showToast(
+        p.pluginKind === 'comfy-workflow'
+          ? `已创建本机工作流模型「${created.name}」${bound ? `，并绑定 ${bound} 个节点` : ''}`
+          : `已创建插件模型「${created.name}」，请在模型档案中补填 API Key`,
+      )
+      onSwitchProfiles()
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function removePlugin(p: PluginSummary) {
+    if (!confirm(`确定移除自定义插件「${p.name}」吗？已创建的模型档案需改选其他插件。`)) return
+    try {
+      await api.deletePlugin(p.id)
+      await loadPlugins()
+      showToast(`已移除插件「${p.name}」`)
+    } catch (e) {
+      showToast((e as Error).message, { tone: 'error' })
+    }
+  }
+
+  const providerPlugins = plugins.filter((p) => p.pluginKind === 'provider')
+  const comfyPlugins = plugins.filter((p) => p.pluginKind === 'comfy-workflow')
+
+  return (
+    <div data-testid="plugins-pane">
+      <h3>{edition === 'commercial' ? '平台协议与工作流插件' : '插件生态（第三方协议 & ComfyUI 工作流）'}</h3>
+      <p className="muted">
+        无需修改源码即可扩展生图、视频、配音与配乐渠道：支持声明式 HTTP 服务商协议插件（<code>.json</code>），也支持直接拖入或上传 ComfyUI 导出的 <code>Save (API Format)</code> 工作流 JSON 自动转为画布生图/视频节点模型。零脚本执行，全部请求受安全沙箱保护。
+      </p>
+
+      {canManagePlugins && edition === 'open' && (
+        <div className="skill-import" data-testid="plugin-import">
+          <div className="si-row">
+            <input
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="GitHub 插件或工作流仓库，支持 https://github.com/owner/repo 或 github:owner/repo#path:/..."
+              aria-label="插件 GitHub 链接"
+              data-testid="plugin-url"
+              onKeyDown={(e) => { if (e.key === 'Enter' && url.trim()) void handleImportUrl() }}
+            />
+            <button className="btn primary" disabled={!url.trim() || !!busy} onClick={() => void handleImportUrl()} data-testid="plugin-url-import">
+              {busy === 'url' ? <LoaderCircle className="spin" /> : <Download />}从 GitHub 导入
+            </button>
+          </div>
+          <div className="si-row">
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".json,.zip,application/json,application/zip"
+              hidden
+              data-testid="plugin-file-input"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (f) void handleUpload(f)
+              }}
+            />
+            <button className="btn" disabled={!!busy} onClick={() => fileRef.current?.click()} data-testid="plugin-upload">
+              {busy === 'upload' ? <LoaderCircle className="spin" /> : <FileUp />}导入插件 / ComfyUI API 工作流 (.json / .zip)
+            </button>
+            <span className="muted si-hint">ComfyUI 中开启 Dev Mode 后点击「Save (API Format)」导出的 JSON 可直接导入。</span>
+          </div>
+          {err && <div className="form-err" role="alert" data-testid="plugin-error">{err}</div>}
+        </div>
+      )}
+
+      {[
+        ['ComfyUI 本地与远端工作流插件', comfyPlugins],
+        ['第三方服务商协议插件（Vidu / Gemini / Veo / Fish Audio / Suno…）', providerPlugins],
+      ].map(([groupTitle, list]) => (list as PluginSummary[]).length > 0 && (
+        <section key={groupTitle as string} className="skill-group">
+          <h4>{groupTitle as string}</h4>
+          <div className="pcard-list">
+            {(list as PluginSummary[]).map((p) => {
+              const Icon = KIND_ICON[p.modelKind]
+              return (
+                <div className="pcard" key={p.id} data-testid={`plugin-card-${p.id}`}>
+                  <span className="chip-ico" style={{ '--c': KIND_COLOR[p.modelKind] } as React.CSSProperties}><Icon /></span>
+                  <div className="txt">
+                    <div className="nm">
+                      {p.name} <span className="muted skill-src">{p.id}</span>
+                    </div>
+                    <div className="ds" title={p.description}>{p.description}</div>
+                    <div className="pmeta">
+                      <span>{KIND_LABEL[p.modelKind]}</span>
+                      <span>{p.pluginKind === 'comfy-workflow' ? 'ComfyUI 工作流' : 'HTTP 协议'}</span>
+                      {p.tags.slice(0, 3).map((tg) => <span key={tg} className="lic">{tg}</span>)}
+                      {p.homepage && <a href={p.homepage} target="_blank" rel="noreferrer"><ExternalLink />官网</a>}
+                    </div>
+                  </div>
+                  <span className="tag ok">{p.source === 'builtin' ? '内置' : p.source === 'platform' ? '平台预置' : '已导入'}</span>
+                  {edition === 'open' && (
+                    <button
+                      className="btn sm"
+                      disabled={!!busy}
+                      onClick={() => void usePlugin(p)}
+                      data-testid={`plugin-use-${p.id}`}
+                    >
+                      {busy === `use:${p.id}` ? <LoaderCircle className="spin" /> : <Plus />}以此创建模型
+                    </button>
+                  )}
+                  {p.source === 'user' && canManagePlugins && edition === 'open' && (
+                    <button className="btn sm icon ghost" title="删除插件" aria-label={`删除 ${p.name}`} onClick={() => void removePlugin(p)} data-testid={`plugin-del-${p.id}`}>
+                      <Trash />
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      ))}
+    </div>
+  )
+}
+
 function AccessPane() {
   const { showToast, loadProfiles } = useStore()
   const [token, setTok] = useState(getToken())
@@ -339,8 +508,10 @@ const MCP_NAME = 'haizhu-canvas'
 
 /** 教 Agent 用画布 (rc.20): a SKILL.md for Claude Code's skills folder, next to the MCP connection */
 function AgentSkillBlock() {
+  const showToast = useStore((s) => s.showToast)
   const [text, setText] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [zipping, setZipping] = useState(false)
   useEffect(() => { void api.agentSkill().then(setText).catch(() => setText(null)) }, [])
   const download = () => {
     if (!text) return
@@ -350,12 +521,29 @@ function AgentSkillBlock() {
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   }
+  const downloadBundle = async () => {
+    setZipping(true)
+    try {
+      const blob = await api.downloadAgentPluginZip()
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = 'haizhu-canvas-agent-plugin.zip'
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+      showToast('已下载便携式 Agent 插件包（含 .mcp.json、plugin.json 与 SKILL.md）')
+    } catch (e) {
+      showToast((e as Error).message, { tone: 'error' })
+    } finally {
+      setZipping(false)
+    }
+  }
   return (
-    <div className="field" data-testid="agent-skill"><span>教 Claude Code 用这块画布（可选）</span>
-      <div className="muted">一份 Skill 说明：什么时候用画布、按什么顺序调用工具、先报费用再运行、主体 / 短剧导入 / 拆镜头怎么用。存成 <code>~/.claude/skills/{MCP_NAME}/SKILL.md</code>（只给当前项目用就放进项目的 <code>.claude/skills/{MCP_NAME}/</code>），Claude Code 会在需要时自动读取。</div>
+    <div className="field" data-testid="agent-skill"><span>教 Claude Code / Codex / Cursor 用这块画布（标准 Agent 插件包）</span>
+      <div className="muted">可单独复制 <code>SKILL.md</code> 放进 <code>~/.claude/skills/{MCP_NAME}/SKILL.md</code>，或一键下载完整便携式 Agent Plugin 压缩包（内置 <code>plugin.json</code>、<code>.codex-plugin/plugin.json</code>、<code>.mcp.json</code> 与 <code>skills/haizhu-canvas/SKILL.md</code>）。</div>
       <div className="row-actions">
+        <button className="btn sm primary" disabled={zipping} onClick={() => void downloadBundle()} data-testid="agent-plugin-zip">{zipping ? <LoaderCircle className="spin" /> : <FileArchive />}下载完整 Agent 插件包 (.zip)</button>
         <button className="btn sm" disabled={!text} onClick={() => { if (text) void navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => undefined) }} data-testid="agent-skill-copy">{copied ? <Check /> : <Copy />}{copied ? '已复制' : '复制 SKILL.md'}</button>
-        <button className="btn sm ghost" disabled={!text} onClick={download} data-testid="agent-skill-download"><Download />下载</button>
+        <button className="btn sm ghost" disabled={!text} onClick={download} data-testid="agent-skill-download"><Download />下载 SKILL.md</button>
       </div>
     </div>
   )
@@ -541,11 +729,26 @@ function SkillsPane() {
   const [url, setUrl] = useState('')
   const [kind, setKind] = useState<SkillKind | ''>('')
   const [busy, setBusy] = useState<string | null>(null)
+  const [localSkills, setLocalSkills] = useState<DiscoveredLocalSkill[]>([])
+  const [localAvailable, setLocalAvailable] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const zipRef = useRef<HTMLInputElement>(null)
 
+  const refreshLocal = () => {
+    if (edition !== 'open') return
+    void api.discoverLocalSkills()
+      .then((r) => { setLocalAvailable(r.available); setLocalSkills(r.skills) })
+      .catch(() => undefined)
+  }
+  useEffect(() => { refreshLocal() }, [edition])
+
   const done = async (s: SkillMeta) => {
     await loadSkills()
+    refreshLocal()
+    if (s.count && s.count > 1 && s.imported) {
+      showToast(`已批量导入 ${s.count} 个 Skill：${s.imported.map((x) => x.label).join('、')}`)
+      return
+    }
     const bits = [s.kind ? KIND_NAME[s.kind] : '用途未定', s.license, s.references.length ? `${s.references.length} 份参考文件` : ''].filter(Boolean)
     showToast(`已导入「${s.label}」（${bits.join(' · ')}）`)
   }
@@ -594,7 +797,7 @@ function SkillsPane() {
 
       {edition === 'open' && <div className="skill-import" data-testid="skill-import">
         <div className="si-row">
-          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="GitHub 链接，例如 https://github.com/作者/仓库" aria-label="Skill 的 GitHub 链接" data-testid="skill-url"
+          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="GitHub 链接或 github:作者/仓库#path:/子目录（支持多 Skill 仓库批量导入）" aria-label="Skill 的 GitHub 链接" data-testid="skill-url"
             onKeyDown={(e) => { if (e.key === 'Enter' && url.trim()) void attempt('url', () => api.importSkillUrl(url.trim(), kind || undefined)).then((ok) => ok && setUrl('')) }} />
           <select value={kind} onChange={(e) => setKind(e.target.value as SkillKind | '')} aria-label="用途" data-testid="skill-kind">
             <option value="">用途：自动判断</option><option value="image-reverse">用于图片反推</option><option value="director">用于导演分镜</option><option value="prompt">用于优化提示词</option>
@@ -612,8 +815,37 @@ function SkillsPane() {
           <span className="muted si-hint">连不上 GitHub 时：在仓库页面点 Code → Download ZIP，再上传。</span>
         </div>
         {err && <div className="form-err" role="alert" data-testid="skill-error">{err}</div>}
-        <div className="hint"><Info aria-hidden="true" /><span>导入的 Skill 来自它的作者，遵循作者的许可证（显示在卡片上，例如 GPL-3.0）。它只保存在你这台电脑上，海柱不会把它打包或再分发。</span></div>
+        <div className="hint"><Info aria-hidden="true" /><span>兼容社区第三方 Skill（自动修复 YAML 冒号语法、支持多 Skill 压缩包批量导入、支持 <code>aid-skill.json</code> 与伴随参考文档；绝不执行任何脚本）。</span></div>
       </div>}
+
+      {edition === 'open' && localAvailable && localSkills.length > 0 && (
+        <section className="skill-group" data-testid="local-skills-discovery">
+          <h4><FolderSearch size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} />本机已安装的 Agent Skill 自动发现（{localSkills.length}）</h4>
+          <div className="pcard-list">
+            {localSkills.map((sk) => (
+              <div className="pcard" key={`${sk.sourceTool}:${sk.dir}`} data-testid={`local-skill-${sk.name}`}>
+                <span className="chip-ico" style={{ '--c': 'var(--c-tool)' } as React.CSSProperties}><Clapperboard /></span>
+                <div className="txt">
+                  <div className="nm">{sk.label} <span className="muted skill-src">{sk.sourceTool} · {sk.name}</span></div>
+                  <div className="ds" title={sk.description}>{sk.description}</div>
+                </div>
+                {sk.installed ? (
+                  <span className="tag ok">已接入</span>
+                ) : (
+                  <button
+                    className="btn sm"
+                    disabled={!!busy}
+                    onClick={() => void attempt(`local:${sk.dir}`, () => api.importLocalSkill(sk.dir, kind || sk.kind))}
+                    data-testid={`import-local-skill-${sk.name}`}
+                  >
+                    {busy === `local:${sk.dir}` ? <LoaderCircle className="spin" /> : <Download />}一键接入
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {groups.map(([title, list]) => list.length > 0 && (
         <section key={title} className="skill-group">
@@ -699,7 +931,7 @@ function AboutPane() {
     <div className="form">
       <div>
         <h3>Haizhu Infinity Canvas</h3>
-        <div className="muted">面向图像与视频创作者的无限画布。当前版本 v1.0.0-rc.27。</div>
+        <div className="muted">面向图像与视频创作者的无限画布。当前版本 v{sys?.version ?? '1.0.0-rc.28'}。</div>
       </div>
       <div className="field"><span>诊断包（反馈问题时附上）</span>
         <div className="status-line">
@@ -760,6 +992,7 @@ export function Settings() {
   // signed-in deployments have accounts instead of the shared access token
   const TABS: { id: Tab; label: string; Icon: typeof Cpu }[] = [
     { id: 'profiles', label: edition === 'commercial' ? '平台模型' : '模型档案', Icon: Cpu },
+    { id: 'plugins', label: edition === 'commercial' ? '协议与工作流插件' : '插件生态', Icon: Puzzle },
     { id: 'skills', label: edition === 'commercial' ? '预置 Skill' : 'Skill', Icon: Clapperboard },
     { id: 'appearance', label: '外观与动效', Icon: Palette },
     accounts ? { id: 'account', label: '账号', Icon: CircleUser } : { id: 'access', label: '访问口令', Icon: KeyRound },
@@ -781,6 +1014,7 @@ export function Settings() {
           </nav>
           <div className="pane">
             {tab === 'profiles' && <ProfilesPane addKind={intent?.addKind} />}
+            {tab === 'plugins' && <PluginsPane onSwitchProfiles={() => setTab('profiles')} />}
             {tab === 'access' && <AccessPane />}
             {tab === 'account' && <AccountPane />}
             {tab === 'agent' && <AgentPane />}

@@ -14,12 +14,16 @@ import { editorPackage, exportFilm } from './exporter'
 import { endpointIsPrivate, privateNetworkBlocked } from './netguard'
 import { ASYNC_PROVIDERS, downloadToAsset, extractMediaUrls, imageRefsKnown, openaiImages, openaiSpeech, providerDefaults, runJob, type GenRequest, type JobCtx } from './generation'
 import { NATIVE_PROVIDERS, SYNC_SPEECH } from './vendors'
+import { COMFYUI_DEFAULT, createComfyProvider } from './comfyui'
+import { createCustomHttpAsyncProvider, customHttpSyncImages, customHttpSyncSpeech, isSyncCustomHttpProfile } from './customHttp'
+import type { PluginStore } from './plugins'
 
 export class NodeError extends Error {}
 
 /** results may come from a private address only when the model itself is on this computer / network */
 async function resultsMayBePrivate(profile: ModelProfile) {
-  return !privateNetworkBlocked() && await endpointIsPrivate(profile.endpoint)
+  const ep = profile.endpoint || (profile.adapter === 'comfyui' ? COMFYUI_DEFAULT : '')
+  return !privateNetworkBlocked() && await endpointIsPrivate(ep)
 }
 
 export interface HandlerCtx {
@@ -36,6 +40,7 @@ export interface HandlerCtx {
   /** long-running provider jobs (image / video generation) */
   job: Omit<JobCtx, 'signal'>
   skills?: SkillStore
+  plugins?: PluginStore
   /** the graph being run (positions are used to match voices to clips by canvas row) */
   graph?: ProjectGraph
 }
@@ -57,7 +62,7 @@ function requireProfile(ctx: HandlerCtx): ModelProfile {
 
 async function chat(ctx: HandlerCtx, prompt: string, opts: { system?: string; imageIds?: string[] } = {}) {
   const profile = requireProfile(ctx)
-  const adapter = (ctx.chatAdapter ?? ((p) => chatAdapterFor(p.adapter)))(profile)
+  const adapter = (ctx.chatAdapter ?? ((p) => chatAdapterFor(p.adapter, ctx.plugins)))(profile)
   const images = (opts.imageIds ?? []).map((id) => ctx.assets.readBase64(id))
   return adapter.chat(profile, ctx.apiKey, { prompt, system: opts.system, images, signal: ctx.signal })
 }
@@ -153,7 +158,11 @@ const JOB_PROVIDERS = { ...ASYNC_PROVIDERS, ...NATIVE_PROVIDERS }
  */
 async function generate(ctx: HandlerCtx, want: Want, media: { image?: string[]; first?: string; last?: string; soft?: string[] }, prompt: string, negative = '') {
   const profile = requireProfile(ctx)
-  const provider = JOB_PROVIDERS[profile.adapter]
+  const provider = profile.adapter === 'comfyui'
+    ? createComfyProvider(() => ctx.plugins)
+    : profile.adapter === 'custom-http'
+      ? createCustomHttpAsyncProvider(() => ctx.plugins)
+      : JOB_PROVIDERS[profile.adapter]
   if (!provider) {
     const sync = want === 'image' ? '（或 openai-compat 的 /images/generations）' : want === 'audio' ? '（或 openai-compat 的 /audio/speech）' : ''
     throw new NodeError(`${WANT_LABEL[want]}生成请使用 replicate 或 fal 适配器，或服务商专用的适配器（火山方舟、阿里云百炼、可灵、MiniMax、Runway…）${sync}`)
@@ -166,7 +175,7 @@ async function generate(ctx: HandlerCtx, want: Want, media: { image?: string[]; 
       aspect: typeof p.aspect_ratio === 'string' && p.aspect_ratio ? p.aspect_ratio : undefined,
       duration: typeof p.duration === 'number' ? p.duration : undefined,
       resolution: typeof p.resolution === 'string' && p.resolution ? p.resolution : undefined,
-      audio: typeof p.audio === 'boolean' ? p.audio : undefined,
+      audio: typeof p.audio === 'boolean' ? p.audio : typeof p.generate_audio === 'boolean' ? p.generate_audio : undefined,
       voice: typeof p.voice === 'string' && p.voice ? p.voice : undefined,
       speed: typeof p.speed === 'number' ? p.speed : undefined,
       extra: extraParams(ctx),
@@ -287,6 +296,25 @@ export const HANDLERS: Record<string, Handler> = {
     const refs = valuesOfType(ctx.inputs.ref, 'image')
     const profile = requireProfile(ctx)
     const { prompt, subjectImages } = genInput(ctx)
+    if (profile.adapter === 'custom-http' && isSyncCustomHttpProfile(profile, ctx.plugins)) {
+      const images = refs.map((r) => dataUri(ctx, r.assetId))
+      const neg = genNegative(ctx)
+      return { out: await variants(ctx, async (c) => {
+        const urls = await customHttpSyncImages(profile, c.apiKey, {
+          prompt,
+          negative: neg,
+          aspect: c.node.data.params?.aspect_ratio as string | undefined,
+          images,
+          softImages: subjectImages,
+          signal: c.signal,
+        }, c.plugins)
+        c.job.report('保存结果…')
+        const out: PortValue[] = []
+        const allowPrivate = await resultsMayBePrivate(profile)
+        for (const u of urls) { const a = await downloadToAsset(u, c.assets, 'image', c.signal, { allowPrivate }); out.push({ type: 'image', assetId: a.id, mime: a.mime }) }
+        return out
+      }) }
+    }
     if (profile.adapter === 'openai-compat') {
       // wired pictures first, then the @mentioned subjects' (rc.20: Seedream-style `image`, or /images/edits).
       // Wired ones are sent as asked; a subject's only to a model known to take them, else its words suffice.
@@ -326,7 +354,11 @@ export const HANDLERS: Record<string, Handler> = {
     if (!text) throw new NodeError('没有要朗读的文本：请连接文本节点，或在节点内填写台词')
     const profile = requireProfile(ctx)
     const p = ctx.node.data.params ?? {}
-    const speak = profile.adapter === 'openai-compat' ? openaiSpeech : SYNC_SPEECH[profile.adapter]
+    const speak = profile.adapter === 'openai-compat'
+      ? openaiSpeech
+      : profile.adapter === 'custom-http' && isSyncCustomHttpProfile(profile, ctx.plugins)
+        ? (pr: ModelProfile, key: string | undefined, req: { input: string; voice?: string; speed?: number; signal: AbortSignal }) => customHttpSyncSpeech(pr, key, req, ctx.plugins)
+        : SYNC_SPEECH[profile.adapter]
     if (speak) {
       const { bytes, mime } = await speak(profile, ctx.apiKey, {
         input: text, voice: typeof p.voice === 'string' && p.voice ? p.voice : undefined,

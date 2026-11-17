@@ -216,6 +216,20 @@ describe('@hzc/server-commercial enterprise closed edition', () => {
     const userSkills = (await app.inject({ method: 'GET', url: '/api/skills', headers: { cookie: userCookie } })).json()
     expect(userSkills.some((s: any) => s.name === 'enterprise-cinema-style' && s.source === 'platform')).toBe(true)
 
+    // Regular user can list built-in plugins (canManage: false) but CANNOT import plugins; Admin can create a priced model from a plugin
+    const userPlugins = (await app.inject({ method: 'GET', url: '/api/plugins', headers: { cookie: userCookie } })).json()
+    expect(userPlugins.canManage).toBe(false)
+    expect(userPlugins.plugins.length).toBeGreaterThanOrEqual(7)
+    expect((await app.inject({ method: 'POST', url: '/api/plugins/import', headers: { cookie: userCookie }, payload: {} })).statusCode).toBe(403)
+    const pluginModelRes = await app.inject({
+      method: 'POST',
+      url: '/api/admin/plugins/vidu-video/create-model',
+      headers: { cookie: adminCookie },
+      payload: { name: '平台托管 Vidu 视频', creditCost: 25, apiKey: 'sealed-vidu-key' },
+    })
+    expect(pluginModelRes.statusCode).toBe(201)
+    expect(pluginModelRes.json()).toMatchObject({ name: '平台托管 Vidu 视频', adapter: 'custom-http', creditCost: 25, hasKey: true })
+
     // 1) User generates in Image Workbench (costs 15 credits -> 50 - 15 = 35)
     const genOk = await app.inject({
       method: 'POST',

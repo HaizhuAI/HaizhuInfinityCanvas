@@ -8,6 +8,7 @@ import {
   Backups,
   isSignupMode,
   PackStore,
+  PluginStore,
   runAdmin,
   SecretBox,
   SkillStore,
@@ -100,7 +101,9 @@ if (process.env.HZC_ALLOW_AGENT_ACCESS !== undefined && platform.getSetting('all
 const platformDir = join(dataDir, 'platform')
 const platformSkillsDir = join(platformDir, 'skills')
 const platformPacksDir = join(platformDir, 'packs')
+const platformPluginsDir = join(platformDir, 'plugins')
 const platformPacks = new PackStore(join(platformDir, '_unused_user'), { platformDir: platformPacksDir })
+const platformPlugins = new PluginStore(join(platformDir, '_unused_user'), { platformDir: platformPluginsDir })
 const platformSkills = new SkillStore(builtinSkills, join(platformDir, '_unused_user'), platformSkillsDir)
 
 const quotaEnv = Number(process.env.HZC_USER_QUOTA_MB)
@@ -111,6 +114,7 @@ const workspaces = new Workspaces(dataDir, {
   builtinSkills,
   platformSkillsDir,
   platformPacksDir,
+  platformPluginsDir,
   maxParallel,
   profileCatalog: platform,
   billingForUser: (userId) => platform.billingHooksForUser(userId),
@@ -145,6 +149,7 @@ const app = await buildCommercialApp({
   },
   platform,
   platformPacks,
+  platformPlugins,
   platformSkills,
   webDir,
   allowedHosts,

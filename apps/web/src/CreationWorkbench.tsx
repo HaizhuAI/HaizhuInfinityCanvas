@@ -198,7 +198,7 @@ export function CreationWorkbench({ kind }: { kind: 'image' | 'video' }) {
         count,
         ...(kind === 'video' ? { duration } : {}),
         ...(kind === 'video' && resolution ? { resolution } : {}),
-        ...(kind === 'video' && caps.audio ? { generate_audio: generateAudio } : {}),
+        ...(kind === 'video' && caps.audio ? { audio: generateAudio } : {}),
       }
       const { item } = await api.generateWorkbench({
         kind,

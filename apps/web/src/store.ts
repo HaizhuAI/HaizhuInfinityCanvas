@@ -9,7 +9,7 @@ import {
   type CharacterCanvasInput, type CharacterSplitPresetId, type RefLook, addCompareVariants, checkConnection,
   dissolveCompare, groupMembers, isGroup, mergeGraphs, pickCompareWinner, same, type Shot, type Estimate,
   type GraphEdge, type GraphNode, type ModelKind, type ModelProfilePublic, type NodeRunState, type NodeVersion,
-  type ProjectGraph, type ResultTag, type ServerEdition, type AssetPackSummary, withCharacterAnchor,
+  type ProjectGraph, type ResultTag, type ServerEdition, type AssetPackSummary, type PluginSummary, withCharacterAnchor,
 } from '@hzc/core'
 import { ApiError, CLIENT_ID, api, assetUrl, resultsZipUrl, type AgentChange, auth, markBooted, type ChangeEvent, type Me, type AssetMeta, type Plan, type ProjectSummary, type SavedPrompt, type SkillMeta, type WorkbenchItem } from './api'
 import { preflight } from './preflight'
@@ -41,7 +41,7 @@ const withDefaultProfile = (n: CanvasNode, profiles: ModelProfilePublic[]): Canv
   n.data.profileId || !NODE_TYPE_MAP[n.type ?? '']?.modelKind ? n : { ...n, data: { ...n.data, profileId: defaultProfileFor(n.type, profiles) } }
 
 export interface Toast { id: number; text: string; tone?: 'info' | 'error'; action?: { label: string; run: () => void } }
-export type SettingsTab = 'profiles' | 'skills' | 'appearance' | 'access' | 'account' | 'agent' | 'about'
+export type SettingsTab = 'profiles' | 'plugins' | 'skills' | 'appearance' | 'access' | 'account' | 'agent' | 'about'
 export interface SettingsIntent { tab?: SettingsTab; addKind?: ModelKind }
 /** one turn of the canvas assistant conversation */
 export interface AssistantTurn { role: 'user' | 'assistant'; content: string; plan?: Plan | null; warnings?: string[]; applied?: string[]; error?: boolean }
@@ -161,6 +161,9 @@ export interface State {
   packs: AssetPackSummary[]
   canManagePacks: boolean
   loadPacks: () => Promise<void>
+  plugins: PluginSummary[]
+  canManagePlugins: boolean
+  loadPlugins: () => Promise<void>
   workbenchItems: WorkbenchItem[]
   loadWorkbench: () => Promise<void>
   walletOpen: boolean
@@ -353,7 +356,7 @@ export const useStore = create<State>((set, get) => ({
   skills: [], palette: { open: false }, assets: [], leftPanel: 'library', lightbox: null, savedPrompts: [],
   versionLists: {}, runNodeIds: [], rightTab: 'inspector', assistantTurns: [], assistantBusy: false,
   settingsIntent: null, account: null, accounts: false, ffmpegOk: null, maxParallel: 4, pendingCheck: null, focusRequest: null, compareSetup: null, compareView: null, shortcutsOpen: false, projectsOpen: false, historyOpen: false, reviewNode: null, agentChange: null, minimap: viewPref('minimap', true), snap: viewPref('snap', false), canvasTool: canvasToolPref(), gridStyle: gridStylePref(), wheelMode: wheelModePref(), canUndo: false, canRedo: false,
-  edition: 'open', surface: 'canvas', packs: [], canManagePacks: true, workbenchItems: [], walletOpen: false, creditBalance: null, allowAgentAccess: true,
+  edition: 'open', surface: 'canvas', packs: [], canManagePacks: true, plugins: [], canManagePlugins: true, workbenchItems: [], walletOpen: false, creditBalance: null, allowAgentAccess: true,
   setSurface: (surface) => {
     set({ surface })
     try { sessionStorage.setItem('hzc.surface', surface) } catch { /* ignore */ }
@@ -362,6 +365,10 @@ export const useStore = create<State>((set, get) => ({
   async loadPacks() {
     const r = await api.listPacks()
     set({ packs: r.packs, canManagePacks: r.canManage })
+  },
+  async loadPlugins() {
+    const r = await api.listPlugins()
+    set({ plugins: r.plugins, canManagePlugins: r.canManage })
   },
   async loadWorkbench() {
     const r = await api.listWorkbenchItems(undefined, 80)
@@ -937,6 +944,7 @@ export const useStore = create<State>((set, get) => ({
   async init() {
     void get().loadSkills().catch(() => undefined)
     void get().loadPacks().catch(() => undefined)
+    void get().loadPlugins().catch(() => undefined)
     void get().loadWorkbench().catch(() => undefined)
     void api.system().then((sys) => {
       const edition: ServerEdition = sys.edition === 'commercial' ? 'commercial' : 'open'
@@ -1232,6 +1240,7 @@ export const useStore = create<State>((set, get) => ({
       const st = get()
       if (e.kind === 'projects') { void api.listProjects().then((projects) => set({ projects })).catch(() => undefined); return }
       if (e.kind === 'packs') { void get().loadPacks().catch(() => undefined); return }
+      if (e.kind === 'plugins') { void get().loadPlugins().catch(() => undefined); return }
       if (e.kind === 'workbench') {
         void get().loadWorkbench().catch(() => undefined)
         void get().loadAssets().catch(() => undefined)

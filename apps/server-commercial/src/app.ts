@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 import fastifyStatic from '@fastify/static'
 import { createReadStream, existsSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import {
@@ -26,6 +27,7 @@ import {
 import {
   AGENT_SKILL,
   APP_VERSION,
+  buildAgentPluginZip,
   BUNDLE_LIMIT,
   BundleError,
   CanvasEditError,
@@ -41,6 +43,7 @@ import {
   importDrama,
   installAuth,
   installPackRoutes,
+  installPluginRoutes,
   installSecurity,
   installWorkbenchRoutes,
   isGraph,
@@ -50,6 +53,7 @@ import {
   MediaError,
   NodeError,
   PackStore,
+  PluginStore,
   planBundle,
   planResultsZip,
   ProviderError,
@@ -82,6 +86,7 @@ export interface CommercialAppOptions {
   accounts: AuthConfig
   platform: PlatformStore
   platformPacks: PackStore
+  platformPlugins?: PluginStore
   platformSkills: SkillStore
   webDir?: string
   allowedHosts?: string[]
@@ -95,6 +100,7 @@ export interface CommercialAppOptions {
 
 export async function buildCommercialApp(opts: CommercialAppOptions): Promise<FastifyInstance> {
   const { platform, platformPacks, platformSkills } = opts
+  const platformPlugins = opts.platformPlugins ?? new PluginStore(join(tmpdir(), 'hzc-commercial-plugins-fallback'), { platformDir: join(tmpdir(), 'hzc-commercial-platform-plugins-fallback') })
   const app = Fastify({ logger: false, bodyLimit: 20 * 1024 * 1024, trustProxy: !!opts.trustProxy })
 
   // Preserve raw JSON body on /api/webhooks/payment for exact HMAC-SHA256 verification
@@ -135,6 +141,7 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
     workspaces: opts.accounts.workspaces,
     platform,
     platformPacks,
+    platformPlugins,
     platformSkills,
     signupMode,
     defaultQuotaMb: opts.accounts.defaultQuotaMb,
@@ -265,9 +272,12 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
   app.post('/api/skills/import-zip', closedSkillsError)
   app.put('/api/skills/:name/kind', closedSkillsError)
   app.delete('/api/skills/:name', closedSkillsError)
+  app.get('/api/skills/discover-local', async () => ({ available: false, skills: [] }))
+  app.post('/api/skills/import-local', closedSkillsError)
 
-  // ---- preset asset packs (read & install into canvas/workbench allowed; upload/delete locked to /admin)
+  // ---- preset asset packs & plugins (read allowed; upload/delete locked to /admin)
   installPackRoutes(app, { ws, allowUserWrite: false })
+  installPluginRoutes(app, { ws, allowUserWrite: false })
 
   // ---- standalone image & video creation workbenches (with automatic credit hold & refund)
   installWorkbenchRoutes(app, {
@@ -514,7 +524,7 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
       const res = await runAssistant({
         profile,
         apiKey,
-        adapter: (opts.chatAdapter ?? ((p) => chatAdapterFor(p.adapter)))(profile),
+        adapter: (opts.chatAdapter ?? ((p) => chatAdapterFor(p.adapter, ws(req).plugins)))(profile),
         message,
         history,
         canvas,
@@ -568,7 +578,7 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
     reply.raw.on('close', () => { if (!reply.raw.writableEnded) ctrl.abort() })
     try {
       const apiKey = platform.getApiKey(profile.id)
-      const adapter = (opts.chatAdapter ?? ((p) => chatAdapterFor(p.adapter)))(profile)
+      const adapter = (opts.chatAdapter ?? ((p) => chatAdapterFor(p.adapter, ws(req).plugins)))(profile)
       const text = cleanOptimizedPrompt(await adapter.chat(profile, apiKey, { system, prompt: user, images, signal: ctrl.signal }))
       if (!text) throw new NodeError('文本模型没有给出改写结果，请重试')
       billing.afterCall?.({ ...billCtx, ok: true, hold })
@@ -768,7 +778,7 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
     const version = req.headers['mcp-protocol-version']
     if (typeof version === 'string' && !(MCP_PROTOCOLS as readonly string[]).includes(version)) return reply.code(400).send(mcpError(-32600, `Unsupported MCP-Protocol-Version ${version}`))
     const w = opts.accounts.workspaces.get(user.id)
-    const ctx = { store: w.store, assets: w.assets, engine: w.engine, skills: w.skills, packs: w.packs, version: APP_VERSION, localFiles: false }
+    const ctx = { store: w.store, assets: w.assets, engine: w.engine, skills: w.skills, packs: w.packs, plugins: w.plugins, version: APP_VERSION, localFiles: false }
     const body = req.body
     if (Array.isArray(body)) {
       const answers = (await Promise.all(body.slice(0, 50).map((m) => handleMcpMessage(m, ctx)))).filter((x) => x !== null)
@@ -787,6 +797,14 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
     reply.header('content-type', 'text/markdown; charset=utf-8').header('cache-control', 'no-store')
     if (req.query.download) reply.header('content-disposition', 'attachment; filename="SKILL.md"')
     return AGENT_SKILL
+  })
+  app.get('/api/agent-access/plugin.zip', async (req, reply) => {
+    if (!platform.agentAccessAllowed()) return reply.code(403).send({ error: '当前商业平台未开放外部 Agent 接入' })
+    const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'
+    const hostHeader = typeof req.headers.host === 'string' && req.headers.host ? req.headers.host : '127.0.0.1:8788'
+    const zip = buildAgentPluginZip({ version: APP_VERSION, origin: `${proto}://${hostHeader}` })
+    reply.header('content-type', 'application/zip').header('content-disposition', 'attachment').header('x-content-type-options', 'nosniff').header('cache-control', 'no-store')
+    return reply.send(zip)
   })
   app.get('/api/agent-access', async (req, reply) => {
     if (!platform.agentAccessAllowed()) return reply.code(404).send({ error: '当前商业平台未开放外部 Agent 接入' })

@@ -30,11 +30,12 @@ const ARK = 'https://ark.cn-beijing.volces.com/api/v3'
 const ZHIPU = 'https://open.bigmodel.cn/api/paas/v4'
 const SILICONFLOW = 'https://api.siliconflow.cn/v1'
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/openai'
+const GEMINI_NATIVE = 'https://generativelanguage.googleapis.com/v1beta'
 
 /**
  * Providers and their published endpoints (checked against each provider's API reference; see
  * docs/03-guide/model-providers.md). Chat, vision and most images go through the OpenAI-compatible
- * adapter; video and some images / speech through the provider's own API.
+ * adapter; video and some images / speech through the provider's own API or built-in protocol plugins.
  */
 export const PRESETS: Preset[] = [
   // ------------------------------------------------ 国内
@@ -53,6 +54,10 @@ export const PRESETS: Preset[] = [
   {
     id: 'kling', label: '可灵 Kling', group: 'cn', keyUrl: 'https://kling.ai/document-api',
     kinds: { image: t('kling', 'https://api-singapore.klingai.com', ['kling-v3', 'kling-v2-1']), video: t('kling', 'https://api-singapore.klingai.com', ['kling-2.5-turbo', 'kling-3.0', 'kling-4.0']) },
+  },
+  {
+    id: 'vidu', label: '生数 Vidu（插件）', group: 'cn', keyUrl: 'https://platform.vidu.cn/',
+    kinds: { video: t('custom-http', 'https://api.vidu.cn/ent/v2', ['viduq1', 'vidu2.0', 'vidu1.5'], { _plugin: 'vidu-video' }) },
   },
   {
     id: 'minimax', label: 'MiniMax 海螺', group: 'cn', keyUrl: 'https://platform.minimax.cn/',
@@ -91,6 +96,20 @@ export const PRESETS: Preset[] = [
     kinds: { ...chat(GEMINI), image: t('openai-compat', GEMINI, ['gemini-2.5-flash-image'], { response_format: 'b64_json' }) },
   },
   {
+    id: 'gemini-native', label: 'Gemini 原生改图 / Veo（插件）', group: 'global', keyUrl: 'https://aistudio.google.com/apikey',
+    kinds: {
+      image: t('custom-http', GEMINI_NATIVE, ['gemini-2.5-flash-image-preview', 'gemini-2.0-flash-preview-image-generation'], { _plugin: 'gemini-native-image' }),
+      video: t('custom-http', GEMINI_NATIVE, ['veo-3.0-generate-preview', 'veo-2.0-generate-001'], { _plugin: 'veo-gemini-video' }),
+    },
+  },
+  {
+    id: 'wavespeed', label: 'WaveSpeed AI', group: 'global', keyUrl: 'https://wavespeed.ai/',
+    kinds: {
+      image: t('wavespeed', 'https://api.wavespeed.ai/api/v3', ['wavespeed-ai/flux-dev', 'bytedance/seedream-v3']),
+      video: t('wavespeed', 'https://api.wavespeed.ai/api/v3', ['wavespeed-ai/wan-2.1/i2v-720p', 'kwaivgi/kling-v2.0-i2v-master']),
+    },
+  },
+  {
     id: 'runway', label: 'Runway', group: 'global', keyUrl: 'https://dev.runwayml.com/',
     kinds: {
       image: t('runway', 'https://api.dev.runwayml.com', ['gen4_image', 'gen4_image_turbo']),
@@ -99,6 +118,14 @@ export const PRESETS: Preset[] = [
     },
   },
   { id: 'elevenlabs', label: 'ElevenLabs', group: 'global', keyUrl: 'https://elevenlabs.io/app/settings/api-keys', kinds: { tts: t('elevenlabs', 'https://api.elevenlabs.io', ['eleven_multilingual_v2', 'eleven_flash_v2_5', 'eleven_turbo_v2_5']) } },
+  {
+    id: 'fish-audio', label: 'Fish Audio 配音（插件）', group: 'global', keyUrl: 'https://fish.audio/',
+    kinds: { tts: t('custom-http', 'https://api.fish.audio/v1', ['speech-1.6', 'speech-1.5'], { _plugin: 'fish-audio-tts' }) },
+  },
+  {
+    id: 'suno', label: 'Suno AI 配乐（插件）', group: 'global',
+    kinds: { tts: t('custom-http', 'https://api.openai-proxy.example', ['chirp-v4', 'chirp-v3-5'], { _plugin: 'suno-music-bgm' }) },
+  },
   {
     id: 'minimax-intl', label: 'MiniMax（国际）', group: 'global', keyUrl: 'https://platform.minimax.io/',
     kinds: {
@@ -126,6 +153,13 @@ export const PRESETS: Preset[] = [
   },
   // ------------------------------------------------ 本机
   { id: 'ollama', label: 'Ollama', group: 'local', local: true, kinds: { llm: t('ollama', 'http://127.0.0.1:11434'), vlm: t('ollama', 'http://127.0.0.1:11434') } },
+  {
+    id: 'comfyui', label: 'ComfyUI（本机工作流）', group: 'local', local: true,
+    kinds: {
+      image: t('comfyui', 'http://127.0.0.1:8188', ['sd_xl_turbo_1.0_fp16.safetensors', 'v1-5-pruned-emaonly.safetensors'], { _plugin: 'comfyui-sdxl-flux-image' }),
+      video: t('comfyui', 'http://127.0.0.1:8188', ['ltx-video-2b-v0.9.5.safetensors', 'svd_xt_1_1.safetensors'], { _plugin: 'comfyui-ltx-wan-video' }),
+    },
+  },
   { id: 'haizhu-image', label: '海柱本机生图网关', group: 'local', local: true, kinds: { image: t('openai-compat', 'http://127.0.0.1:8920/v1', ['nano-banana-pro', 'nano-banana-2'], { _imageRefs: 'json' }) } },
   { id: 'lmstudio', label: 'LM Studio', group: 'local', local: true, kinds: chat('http://127.0.0.1:1234/v1') },
   { id: 'kokoro', label: 'Kokoro / 本机 TTS', group: 'local', local: true, kinds: { tts: t('openai-compat', 'http://127.0.0.1:8880/v1') } },
@@ -134,10 +168,19 @@ export const PRESETS: Preset[] = [
 const norm = (u: string) => u.trim().replace(/\/+$/, '')
 
 /** the provider (and its target for this kind) a profile's adapter + address belong to */
-export function presetOf(f: { kind: ModelKind; adapter: string; endpoint: string }): { preset: Preset; target: PresetTarget } | null {
+export function presetOf(f: { kind: ModelKind; adapter: string; endpoint: string; defaultsText?: string }): { preset: Preset; target: PresetTarget } | null {
+  let pluginId: string | undefined
+  if (f.defaultsText) {
+    try {
+      const parsed = JSON.parse(f.defaultsText) as { _plugin?: unknown }
+      if (typeof parsed?._plugin === 'string') pluginId = parsed._plugin
+    } catch { /* ignore */ }
+  }
   for (const p of PRESETS) {
     const target = p.kinds[f.kind]
-    if (target && target.adapter === f.adapter && target.endpoint === norm(f.endpoint)) return { preset: p, target }
+    if (!target || target.adapter !== f.adapter || target.endpoint !== norm(f.endpoint)) continue
+    if (pluginId && target.defaults?._plugin && target.defaults._plugin !== pluginId) continue
+    return { preset: p, target }
   }
   return null
 }
@@ -148,4 +191,5 @@ export const VOICE_HINT: Partial<Record<AdapterId, string>> = {
   minimax: '如 Chinese (Mandarin)_Lyrical_Voice',
   elevenlabs: 'voice_id，留空用默认音色',
   runway: '如 Maya',
+  'custom-http': '如 Fish Audio 的 reference_id',
 }

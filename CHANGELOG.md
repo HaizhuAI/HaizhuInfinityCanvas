@@ -2,6 +2,31 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.0.0-rc.28] — 2026-11-18（候选版）
+
+基于对 6 个开源画布与插件项目（`LZ1226-OSS/infinite`、`zhongerxin/cowart`、`raph651/open-source-canvas`、`WaterDJiang/wtt-dsh-plugin`、`zaylora/video-canvas`、`shijue-aid/aid-studio`）的逐仓源码级调研与净室对比（零代码复制，完整合规登记见 `docs/00-research/09-six-oss-canvases-and-plugins.md` 与 `THIRD_PARTY_NOTICES.md`），全面打通第三方协议插件生态、ComfyUI 本机工作流引擎与社区全格式 Skill 接入，并修复多处潜在运行时缺陷。
+
+### Added
+- **第三方协议插件与 ComfyUI 工作流插件生态（`设置 → 插件生态` & 商业版 `/admin → 协议与工作流插件`）**：
+  - 核心层新增零 `eval` 声明式插件标准（`hzc-plugin` v1），统一支持 HTTP 服务商协议插件（`bearer` / 自定义 `header` / `query` 鉴权、安全双花括号模板注入、通配路径提取、同步与异步轮询/取消）与 ComfyUI 工作流插件。
+  - 支持直接导入 ComfyUI 开启 Dev Mode 导出的原始 `Save (API Format)` `workflow_api.json`（自动识别生图/视频类型、Checkpoint/UNET 权重节点、正负向提示词节点、KSampler 种子节点与 `LoadImage` 参考图节点并封装为画布插件），支持一键创建模型档案；商业版管理员后台支持导入插件并一键上架为积分计费模型。
+  - **开箱内置 7 款官方创作插件**：`vidu-video`（生数 Vidu 文生/图生/多参考图视频）、`gemini-native-image`（Google Gemini 原生多模态生图与局部标注改图）、`veo-gemini-video`（Google Veo 电影级异步视频）、`fish-audio-tts`（Fish Audio 角色高情感配音）、`suno-music-bgm`（Suno AI 短剧配乐与主题曲）、`comfyui-sdxl-flux-image`（ComfyUI 本机通用生图工作流）、`comfyui-ltx-wan-video`（ComfyUI 本机图生视频工作流）。
+  - MCP 新增第 **27** 个工具 `plugins`（`list` / `get` / `import_file` / `create_profile`），并在「设置 → Agent 接入」新增一键导出兼容 Claude Code / Codex / Cursor 的**标准 Agent Plugin v1.0.0 便携插件包（`.zip`，含 `plugin.json`、`.claude-plugin/plugin.json`、`.codex-plugin/plugin.json`、`.mcp.json` 与 `skills/haizhu-canvas/SKILL.md`）**。
+- **ComfyUI 原生运行时与 WaveSpeed AI 适配器**：
+  - 完整实现 `comfyui` 异步运行时（`GET /system_stats` + `/object_info` 自动探测显卡与已安装权重列表、`POST /upload/image` 自动上传首尾帧与参考图、无 `LoadImage` 节点时自动升级 `VAEEncode` 图生图、`POST /prompt` 提交、`GET /queue` 队列位次实时播报、`GET /history/:id` + `/view` 取回资产、`POST /queue` + `/interrupt` 取消任务）。
+  - 完整实现 `wavespeed` 原生异步生图与视频适配器及连通性探测，并在「添加模型」服务商预设中新增生数 Vidu、ComfyUI、WaveSpeed AI、Gemini 原生改图/Veo、Fish Audio 与 Suno 快捷卡片。
+- **第三方全格式 Skill 兼容增强与 8 款内置 Skill 矩阵**：
+  - 支持 DSH 风格 `github:owner/repo[@ref]#path:/subdir` 链接与 `raw.githubusercontent.com` 链接；支持多 Skill 仓库（如 `cowart`、`shuohao-skills`）与多目录 `.zip` **一键批量导入**。
+  - 自动修复社区第三方 `SKILL.md` 常见未加引号冒号（`: `）YAML 语法错误、兼容大写/下划线名称自动规范化、兼容 `aid-skill.json` 技能清单与根目录伴随文档（如 `STANDARDS.md`、`RECIPES.md`、`docs/*.md`、`prompts/*.md`），兼容 Windows GB18030 中文文件名 ZIP 解压并自动过滤 macOS `__MACOSX` 杂质文件（始终零脚本保存与执行）。
+  - 桌面端与本机开放服务端新增**本机已安装 Agent Skill 自动发现**（只读扫描 `~/.claude/skills`、`~/.codex/skills`、`~/.agents/skills`、`~/.cursor/skills` 等目录并支持一键安全导入）。
+  - **新增 4 款净室原创内置 Skill**（内置总数增至 8 款，覆盖全部 3 种用途）：《电商带货与爆款短视频导演》（`ecommerce-marketing-director`）、《AI 漫剧与动态漫画分镜导演》（`motion-comic-storyboard`）、《参考图视觉基因与局部改图反推》（`annotation-visual-reverse`）、《多镜头光影与运动连续性提示词润色》（`cinematic-continuity-prompt`）。
+
+### Fixed
+- 修复模型档案可选适配器列表中的 `comfyui`、`wavespeed`、`custom-http` 此前缺少服务端执行器与连通性测试实现导致运行报错的问题。
+- 修复独立「视频工作台」勾选「原生音效」时发送 `generate_audio` 字段而后端读取 `audio` 字段导致音效开关不生效的参数不一致问题。
+- 修复 `comfyui` 本机工作流适配器未纳入单端点并发上限保护（`max: 1`）及默认空地址未识别为本机回环网络导致拉取 `/view` 结果被拦截的问题。
+- 修复 `PUT /api/skills/:name/kind` 错误提示未列出 `prompt` 用途的问题。
+
 ## [1.0.0-rc.27] — 2026-11-18（候选版）
 
 ### Added

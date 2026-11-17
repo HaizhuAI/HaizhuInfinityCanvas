@@ -10,7 +10,7 @@ import { DEFAULT_MAX_PARALLEL, Engine } from './engine'
 import { SecretBox } from './secrets'
 
 // A mock provider that takes a while to answer and records how many calls overlap.
-const DELAY = 120
+const DELAY = 160
 let mock: FastifyInstance
 let M = ''
 let inFlight = 0, peak = 0

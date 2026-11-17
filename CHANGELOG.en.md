@@ -4,6 +4,31 @@ Release notes in English. The Chinese notes are in [CHANGELOG.md](./CHANGELOG.md
 
 From 1.0.0-rc.9 on, every entry is a full translation of the Chinese one. Earlier versions are summarised under [Earlier versions](#earlier-versions-summary).
 
+## [1.0.0-rc.28] — 2026-11-18 (release candidate)
+
+Following a deep clean-room audit and comparison of six open-source canvas and plugin repositories (`LZ1226-OSS/infinite`, `zhongerxin/cowart`, `raph651/open-source-canvas`, `WaterDJiang/wtt-dsh-plugin`, `zaylora/video-canvas`, and `shijue-aid/aid-studio` — zero code copied; see `docs/00-research/09-six-oss-canvases-and-plugins.md` and `THIRD_PARTY_NOTICES.md`), this release delivers a declarative third-party plugin ecosystem, full local/remote ComfyUI workflow execution, broad third-party Skill ingestion compatibility, built-in plugins & skills, and multiple runtime bug fixes.
+
+### Added
+- **Declarative Provider & ComfyUI Workflow Plugin Ecosystem (`Settings → Plugins` & Commercial `/admin → Plugins`)**:
+  - Added the zero-`eval` `hzc-plugin` v1 manifest standard supporting both declarative HTTP provider plugins (`bearer` / custom `header` / `query` auth, safe `{{variable}}` template rendering, wildcard dot-path extraction, sync & async polling/cancellation) and ComfyUI workflow plugins.
+  - Raw ComfyUI `Save (API Format)` `workflow_api.json` exports can be uploaded directly and are automatically inspected and wrapped into ready-to-run image/video canvas plugins; commercial admins can import plugins and publish them as credit-billed platform models in one click.
+  - **7 built-in plugins out of the box**: `vidu-video` (Vidu text/image/multi-reference video), `gemini-native-image` (Google Gemini native multimodal image generation & annotation-guided editing), `veo-gemini-video` (Google Veo async video), `fish-audio-tts` (Fish Audio expressive character TTS), `suno-music-bgm` (Suno AI soundtrack/BGM generation), `comfyui-sdxl-flux-image` (local ComfyUI image workflow), and `comfyui-ltx-wan-video` (local ComfyUI image-to-video workflow).
+  - Added the 27th MCP tool `plugins` (`list` / `get` / `import_file` / `create_profile`) and one-click **Agent Plugin v1.0.0 `.zip` export** (`plugin.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.mcp.json`, and `skills/haizhu-canvas/SKILL.md`) for Claude Code, Codex, and Cursor.
+- **Full ComfyUI Runtime & WaveSpeed AI Native Adapter**:
+  - Implemented `comfyui` async execution (`GET /system_stats` + `/object_info` GPU and checkpoint auto-discovery, `POST /upload/image` for first/last/reference frames, automatic `VAEEncode` img2img upgrade when no `LoadImage` node is present, `POST /prompt`, live queue position via `GET /queue`, `GET /history/:id` + `/view` asset retrieval, and `POST /queue` + `/interrupt` cancellation).
+  - Implemented the `wavespeed` native async image/video adapter and connectivity test, plus provider presets for Vidu, ComfyUI, WaveSpeed AI, Gemini Native / Veo, Fish Audio, and Suno.
+- **Broad Third-Party Skill Compatibility, Local Skill Discovery & 8 Built-In Skills**:
+  - Added support for DSH `github:owner/repo[@ref]#path:/subdir` specifiers, `raw.githubusercontent.com` URLs, and **one-click multi-skill repository / `.zip` batch import**.
+  - Added automatic repair for unquoted `: ` values in third-party YAML frontmatter, lenient name slugification, `aid-skill.json` companion manifest ingestion, sibling Markdown reference ingestion (`STANDARDS.md`, `RECIPES.md`, `docs/*.md`, `prompts/*.md`), GB18030 ZIP filename fallback on Windows, and `__MACOSX` filtering while keeping strict zero-script storage.
+  - Added read-only **local Agent Skill auto-discovery** (`~/.claude/skills`, `~/.codex/skills`, `~/.agents/skills`, `~/.cursor/skills`) with confined one-click import on Desktop and local Open Server.
+  - **4 new clean-room built-in Skills** (8 built-in skills total across `director`, `image-reverse`, and `prompt`): `ecommerce-marketing-director`, `motion-comic-storyboard`, `annotation-visual-reverse`, and `cinematic-continuity-prompt`.
+
+### Fixed
+- Fixed runtime failures when selecting `comfyui`, `wavespeed`, or `custom-http` in Model Profiles (previously listed in `ADAPTERS` without backend execution or connection test handlers).
+- Fixed parameter mismatch where the Video Workbench sent `generate_audio` while the video handler read `audio`.
+- Added per-endpoint concurrency serialization (`max: 1`) and default loopback private-network allowance for `comfyui` profiles so multi-shot local GPU runs do not OOM or fail `/view` asset downloads.
+- Updated `PUT /api/skills/:name/kind` validation message to include `prompt`.
+
 ## [1.0.0-rc.27] — 2026-11-18 (release candidate)
 
 ### Added

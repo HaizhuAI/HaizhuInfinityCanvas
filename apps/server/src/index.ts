@@ -7,6 +7,7 @@ import { AssetStore } from './assets'
 import { Engine } from './engine'
 import { SkillStore } from './skills'
 import { PackStore } from './assetPacks'
+import { PluginStore } from './plugins'
 import { existsSync, rmSync } from 'node:fs'
 import { AgentAccess } from './agent'
 import { writeAtomic } from './fsutil'
@@ -108,13 +109,14 @@ if (accountsMode) {
   const assets = new AssetStore(dataDir, store)
   const skills = new SkillStore(builtinSkills, dataDir)
   const packs = new PackStore(dataDir)
-  const engine = new Engine(store, assets, { skills, maxParallel })
+  const plugins = new PluginStore(dataDir)
+  const engine = new Engine(store, assets, { skills, plugins, maxParallel })
   // agents (MCP): the access key lives in the data folder; on this machine they may read local files.
   // The desktop app says how an MCP client starts its bridge (shown in 设置 → Agent 接入).
   const desktop = process.env.HZC_DESKTOP_EXE && process.env.HZC_MCP_BRIDGE
     ? { exe: process.env.HZC_DESKTOP_EXE, bridge: process.env.HZC_MCP_BRIDGE, kind: process.env.HZC_DESKTOP_KIND || 'installed' }
     : undefined
-  appOpts = { ...common, store, assets, engine, skills, packs, backups, recovery, agentAccess: new AgentAccess(dataDir), localFiles: loopback, desktop }
+  appOpts = { ...common, store, assets, engine, skills, packs, plugins, backups, recovery, agentAccess: new AgentAccess(dataDir), localFiles: loopback, desktop }
   closeData = () => { stopBackups(); store.close() }
 }
 const app = await buildApp(appOpts)

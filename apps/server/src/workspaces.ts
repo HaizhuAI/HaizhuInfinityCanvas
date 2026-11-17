@@ -5,6 +5,7 @@ import type { SecretBox } from './secrets'
 import { AssetStore } from './assets'
 import { SkillStore } from './skills'
 import { PackStore } from './assetPacks'
+import { PluginStore } from './plugins'
 import { Engine, type EngineBillingHooks, type ProfileCatalog } from './engine'
 import { Backups, type RecoveryNote } from './backup'
 
@@ -21,6 +22,7 @@ export interface Workspace {
   assets: AssetStore
   skills: SkillStore
   packs: PackStore
+  plugins: PluginStore
   engine: Engine
   backups: Backups
   /** set when this workspace's database was damaged and restored from a backup when it was opened */
@@ -32,6 +34,7 @@ export interface WorkspaceOptions {
   builtinSkills?: string
   platformSkillsDir?: string
   platformPacksDir?: string
+  platformPluginsDir?: string
   maxParallel?: number
   profileCatalog?: ProfileCatalog
   billingForUser?: (userId: string) => EngineBillingHooks
@@ -56,15 +59,17 @@ export function openWorkspace(id: string, dir: string, o: WorkspaceOptions): Wor
   const assets = new AssetStore(dir, store, { quotaBytes: typeof q === 'function' ? () => q(id) : q, onUsage: o.onStorage && ((b) => o.onStorage!(id, b)) })
   const skills = new SkillStore(o.builtinSkills, dir, o.platformSkillsDir)
   const packs = new PackStore(dir, { platformDir: o.platformPacksDir })
+  const plugins = new PluginStore(dir, { platformDir: o.platformPluginsDir })
   const engine = new Engine(store, assets, {
     skills,
+    plugins,
     maxParallel: o.maxParallel,
     profileCatalog: o.profileCatalog,
     billing: o.billingForUser ? o.billingForUser(id) : undefined,
     onRun: o.onRun && (() => o.onRun!(id)),
   })
   const stopBackups = backups.schedule(store, () => undefined)
-  return { id, dir, store, assets, skills, packs, engine, backups, recovery, stopBackups }
+  return { id, dir, store, assets, skills, packs, plugins, engine, backups, recovery, stopBackups }
 }
 
 /** Opens user workspaces on demand and closes ones nobody has used for a while. */

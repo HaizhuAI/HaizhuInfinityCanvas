@@ -13,6 +13,7 @@ import {
   Pencil,
   PlugZap,
   Plus,
+  Puzzle,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -21,7 +22,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { ADAPTER_LABEL, ADAPTERS, MODEL_KINDS, type AdapterId, type AssetPackSummary, type ModelKind } from '@hzc/core'
+import { ADAPTER_LABEL, ADAPTERS, MODEL_KINDS, type AdapterId, type AssetPackSummary, type ModelKind, type PluginSummary } from '@hzc/core'
 import { KIND_LABEL, Mark } from './icons'
 import {
   admin,
@@ -51,7 +52,7 @@ const MODES: [SignupMode, string, string][] = [
   ['closed', '关闭', '不能注册；账号由管理员用命令开通。'],
 ]
 
-type AdminTab = 'accounts' | 'models' | 'codes' | 'packs' | 'skills'
+type AdminTab = 'accounts' | 'models' | 'plugins' | 'codes' | 'packs' | 'skills'
 
 type Dialog =
   | { kind: 'password'; email: string; password: string }
@@ -96,6 +97,7 @@ export function Admin() {
   const [models, setModels] = useState<PlatformModelAdmin[]>([])
   const [codes, setCodes] = useState<RedeemCodeItem[]>([])
   const [packs, setPacks] = useState<AssetPackSummary[]>([])
+  const [plugins, setPlugins] = useState<PluginSummary[]>([])
   const [skills, setSkills] = useState<SkillMeta[]>([])
 
   const [q, setQ] = useState('')
@@ -115,8 +117,10 @@ export function Admin() {
   const [bonusDraft, setBonusDraft] = useState<string>('50')
   const [skillMd, setSkillMd] = useState('')
   const [skillUrl, setSkillUrl] = useState('')
+  const [pluginUrl, setPluginUrl] = useState('')
   const [skillKind, setSkillKind] = useState<SkillKind | ''>('')
   const packInputRef = useRef<HTMLInputElement>(null)
+  const pluginInputRef = useRef<HTMLInputElement>(null)
   const skillZipRef = useRef<HTMLInputElement>(null)
 
   const isCommercial = !!comOv
@@ -146,17 +150,19 @@ export function Admin() {
       if (co) {
         setComOv(co)
         setBonusDraft(String(co.signupBonusCredits))
-        const [wRes, mRes, cRes, pRes, sRes] = await Promise.all([
+        const [wRes, mRes, cRes, pRes, plRes, sRes] = await Promise.all([
           u.users.length ? admin.wallets(u.users.map((x) => x.id)) : Promise.resolve({ balances: {} }),
           admin.models(),
           admin.redeemCodes(),
           admin.packs(),
+          admin.plugins(),
           admin.skills(),
         ])
         setBalances(wRes.balances)
         setModels(mRes.models)
         setCodes(cRes.codes)
         setPacks(pRes.packs)
+        setPlugins(plRes.plugins)
         setSkills(sRes.skills)
       }
     } catch (e) {
@@ -266,6 +272,7 @@ export function Admin() {
           <nav className="adm-tabs" role="tablist" aria-label="企业后台模块" data-testid="admin-commercial-tabs">
             <button type="button" role="tab" aria-selected={tab === 'accounts'} className={`adm-tab${tab === 'accounts' ? ' on' : ''}`} onClick={() => setTab('accounts')} data-testid="adm-tab-accounts"><Users size={14} />账号与算力调额</button>
             <button type="button" role="tab" aria-selected={tab === 'models'} className={`adm-tab${tab === 'models' ? ' on' : ''}`} onClick={() => setTab('models')} data-testid="adm-tab-models"><Cpu size={14} />平台模型与密钥（{models.length}）</button>
+            <button type="button" role="tab" aria-selected={tab === 'plugins'} className={`adm-tab${tab === 'plugins' ? ' on' : ''}`} onClick={() => setTab('plugins')} data-testid="adm-tab-plugins"><Puzzle size={14} />协议与工作流插件（{plugins.length}）</button>
             <button type="button" role="tab" aria-selected={tab === 'codes'} className={`adm-tab${tab === 'codes' ? ' on' : ''}`} onClick={() => setTab('codes')} data-testid="adm-tab-codes"><Ticket size={14} />充值兑换码（{comOv?.activeRedeemCodes ?? 0}）</button>
             <button type="button" role="tab" aria-selected={tab === 'packs'} className={`adm-tab${tab === 'packs' ? ' on' : ''}`} onClick={() => setTab('packs')} data-testid="adm-tab-packs"><FolderArchive size={14} />预置素材包（{packs.length}）</button>
             <button type="button" role="tab" aria-selected={tab === 'skills'} className={`adm-tab${tab === 'skills' ? ' on' : ''}`} onClick={() => setTab('skills')} data-testid="adm-tab-skills"><Clapperboard size={14} />预置 Skill（{skills.length}）</button>
@@ -572,6 +579,69 @@ export function Admin() {
                   </tr>
                 ))}
                 {models.length === 0 && <tr><td colSpan={7} className="muted" style={{ textAlign: 'center', padding: 24 }}>尚未配置平台模型，点击右上角「新增平台模型」或「JSON 批量导入密钥」开始</td></tr>}
+              </tbody>
+            </table>
+          </section>
+        )}
+
+        {isCommercial && tab === 'plugins' && (
+          <section className="adm-sec" data-testid="adm-plugins-sec">
+            <div className="adm-head">
+              <h2>第三方协议插件与远端 ComfyUI 工作流插件</h2>
+              <input
+                ref={pluginInputRef}
+                type="file"
+                accept=".json,.zip,application/json,application/zip"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  e.target.value = ''
+                  if (f) void act(() => admin.uploadPlugin(f), `已导入平台插件「${f.name}」`)
+                }}
+              />
+              <button className="btn sm primary" onClick={() => pluginInputRef.current?.click()} data-testid="adm-upload-plugin"><FileUp />上传插件 / ComfyUI API 工作流 (.json / .zip)</button>
+            </div>
+            <p className="adm-meta">管理员可导入自定义服务商 HTTP 协议插件或远端算力集群 ComfyUI API 工作流，并一键生成按积分扣费的平台模型供所有用户使用（上游网关地址与密钥对用户完全隐藏）。</p>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
+              <input
+                style={{ flex: '1 1 280px' }}
+                placeholder="GitHub 插件或工作流链接，如 https://github.com/owner/repo 或 github:owner/repo#path:/..."
+                value={pluginUrl}
+                onChange={(e) => setPluginUrl(e.target.value)}
+                data-testid="adm-plugin-url"
+              />
+              <button
+                className="btn sm"
+                disabled={!pluginUrl.trim()}
+                onClick={() => void act(() => admin.importPluginUrl(pluginUrl.trim()), '已从 GitHub 导入平台插件').then(() => setPluginUrl(''))}
+                data-testid="adm-plugin-url-btn"
+              >
+                GitHub 导入
+              </button>
+            </div>
+            <table className="adm-table" data-testid="adm-plugins-table">
+              <thead><tr><th>插件名称</th><th>标识 ID</th><th>类型</th><th>来源</th><th aria-label="操作" /></tr></thead>
+              <tbody>
+                {plugins.map((p) => (
+                  <tr key={p.id}>
+                    <td><strong>{p.name}</strong><div className="muted" style={{ fontSize: 11.5 }}>{p.description}</div></td>
+                    <td className="mono">{p.id}</td>
+                    <td>{KIND_LABEL[p.modelKind]} · {p.pluginKind === 'comfy-workflow' ? 'ComfyUI 工作流' : 'HTTP 协议'}</td>
+                    <td><span className="tag ok">{p.source === 'platform' ? '管理员上传' : '系统内置'}</span></td>
+                    <td className="act">
+                      <button
+                        className="btn xs"
+                        onClick={() => void act(() => admin.createModelFromPlugin(p.id), `已由插件「${p.name}」生成平台计费模型，可在「平台模型与密钥」中填写密钥与积分定价`).then(() => setTab('models'))}
+                        data-testid={`adm-plugin-create-model-${p.id}`}
+                      >
+                        <Plus size={12} />上架为计费模型
+                      </button>
+                      {p.source === 'platform' && (
+                        <button className="btn xs ghost icon" onClick={() => void act(() => admin.deletePlugin(p.id), '已移除平台插件')} title="移除"><Trash /></button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </section>

@@ -41,7 +41,7 @@ const Projects = lazy(() => import('./Projects').then(({ Projects }) => ({ defau
 const CanvasHistory = lazy(() => import('./CanvasHistory').then(({ CanvasHistory }) => ({ default: CanvasHistory })))
 const Review = lazy(() => import('./Review').then(({ Review }) => ({ default: Review })))
 
-export const APP_VERSION = 'v1.0.0-rc.27'
+export const APP_VERSION = 'v1.0.0-rc.28'
 
 const nodeTypes = {
   ...Object.fromEntries(

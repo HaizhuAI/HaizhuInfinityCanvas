@@ -1,4 +1,6 @@
 import type { AdapterId, ModelProfile } from '@hzc/core'
+import { createCustomHttpChatAdapter } from './customHttp'
+import type { PluginStore } from './plugins'
 import { checkUrl } from './netguard'
 import { attempts, retryDelay, retryError, retryStatus, sleepFor } from './retry'
 
@@ -104,9 +106,10 @@ export const ollama: ChatAdapter = {
   },
 }
 
-const CHAT_ADAPTERS: Partial<Record<AdapterId, ChatAdapter>> = { 'openai-compat': openaiCompat, ollama }
+const CHAT_ADAPTERS: Partial<Record<AdapterId, ChatAdapter>> = { 'openai-compat': openaiCompat, ollama, 'custom-http': createCustomHttpChatAdapter() }
 
-export function chatAdapterFor(id: AdapterId): ChatAdapter {
+export function chatAdapterFor(id: AdapterId, plugins?: PluginStore): ChatAdapter {
+  if (id === 'custom-http' && plugins) return createCustomHttpChatAdapter(() => plugins)
   const a = CHAT_ADAPTERS[id]
   if (!a) throw new ProviderError(`适配器 ${id} 暂不支持文本/视觉对话（计划在后续 beta 支持）；请使用 openai-compat 或 ollama`)
   return a

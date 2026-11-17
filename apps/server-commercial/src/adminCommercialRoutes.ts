@@ -1,11 +1,13 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-import { ADAPTERS, AssetPackError, type AdapterId } from '@hzc/core'
+import { ADAPTERS, AssetPackError, PluginManifestError, profileInputFromPlugin, type AdapterId } from '@hzc/core'
 import {
-  fetchGitHubSkill,
+  fetchGitHubSkills,
   isSkillKind,
   PackStore,
+  PluginStore,
+  resolveProfilePlugin,
   SkillError,
-  skillFilesFromZip,
+  skillBundlesFromZip,
   SkillStore,
   testConnection,
   ZipError,
@@ -20,6 +22,7 @@ export interface CommercialAdminConfig {
   workspaces: Workspaces
   platform: PlatformStore
   platformPacks: PackStore
+  platformPlugins: PluginStore
   platformSkills: SkillStore
   signupMode: () => SignupMode
   defaultQuotaMb?: number
@@ -30,7 +33,7 @@ export interface CommercialAdminConfig {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export function installCommercialAdminRoutes(app: FastifyInstance, cfg: CommercialAdminConfig) {
-  const { accounts, workspaces, platform, platformPacks, platformSkills } = cfg
+  const { accounts, workspaces, platform, platformPacks, platformPlugins, platformSkills } = cfg
 
   const guard = async (req: FastifyRequest, reply: FastifyReply) => {
     if (!req.user?.isAdmin) return reply.code(403).send({ error: '只有管理员可以使用企业管理后台' })
@@ -47,6 +50,7 @@ export function installCommercialAdminRoutes(app: FastifyInstance, cfg: Commerci
       defaultQuotaMb: cfg.defaultQuotaMb,
       openWorkspaces: workspaces.openCount,
       presetPacks: platformPacks.list().filter((p) => p.source === 'platform').length,
+      presetPlugins: platformPlugins.list().filter((p) => p.source === 'platform').length,
       presetSkills: platformSkills.list().filter((s) => s.source === 'platform').length,
       paymentWebhookConfigured: !!cfg.paymentWebhookConfigured,
     }))
@@ -101,12 +105,13 @@ export function installCommercialAdminRoutes(app: FastifyInstance, cfg: Commerci
       }
     })
 
-    admin.post<{ Body: { adapter?: unknown; endpoint?: unknown; apiKey?: unknown; modelId?: unknown } }>('/api/admin/models/test', async (req, reply) => {
+    admin.post<{ Body: { adapter?: unknown; endpoint?: unknown; apiKey?: unknown; modelId?: unknown; pluginId?: unknown } }>('/api/admin/models/test', async (req, reply) => {
       const b = req.body ?? {}
       if (typeof b.adapter !== 'string' || !(ADAPTERS as readonly string[]).includes(b.adapter)) {
         return reply.code(400).send({ error: '不支持的适配器类型' })
       }
       let key = typeof b.apiKey === 'string' && b.apiKey ? b.apiKey : undefined
+      const saved = typeof b.modelId === 'string' ? platform.getAdminModel(b.modelId) : undefined
       if (!key && typeof b.modelId === 'string') {
         try {
           key = platform.getApiKey(b.modelId, true)
@@ -114,7 +119,12 @@ export function installCommercialAdminRoutes(app: FastifyInstance, cfg: Commerci
           return { status: 'error', message: (e as Error).message }
         }
       }
-      return testConnection(b.adapter as AdapterId, typeof b.endpoint === 'string' ? b.endpoint : '', key)
+      const plugin = typeof b.pluginId === 'string' && b.pluginId
+        ? platformPlugins.get(b.pluginId)
+        : saved
+          ? resolveProfilePlugin(saved, platformPlugins)
+          : undefined
+      return testConnection(b.adapter as AdapterId, typeof b.endpoint === 'string' ? b.endpoint : '', key, undefined, { plugin })
     })
 
     admin.delete<{ Params: { id: string } }>('/api/admin/models/:id', async (req, reply) =>
@@ -211,6 +221,78 @@ export function installCommercialAdminRoutes(app: FastifyInstance, cfg: Commerci
       }
     })
 
+    // ---- platform provider & ComfyUI workflow plugins
+    admin.get('/api/admin/plugins', async () => ({ plugins: platformPlugins.list() }))
+
+    admin.post('/api/admin/plugins', { bodyLimit: 20 * 1024 * 1024 }, async (req, reply) => {
+      let buf: Buffer
+      if (Buffer.isBuffer(req.body)) buf = req.body
+      else if (req.body && typeof req.body === 'object') buf = Buffer.from(JSON.stringify(req.body), 'utf8')
+      else if (typeof req.body === 'string' && req.body.trim()) buf = Buffer.from(req.body, 'utf8')
+      else return reply.code(400).send({ error: '请上传插件 .json、ComfyUI API 工作流 .json 或 .zip 压缩包' })
+      let fallbackName: string | undefined
+      try {
+        const rawHeader = req.headers['x-file-name']
+        if (typeof rawHeader === 'string' && rawHeader) fallbackName = decodeURIComponent(rawHeader)
+      } catch { /* ignore */ }
+      try {
+        const imported = platformPlugins.importBuffer(buf, 'platform', fallbackName)
+        return reply.code(201).send({ plugin: imported[0]!, plugins: imported, count: imported.length })
+      } catch (e) {
+        if (e instanceof PluginManifestError) return reply.code(400).send({ error: e.message })
+        throw e
+      }
+    })
+
+    admin.post<{ Body: { url?: unknown } }>('/api/admin/plugins/import-url', async (req, reply) => {
+      const url = typeof req.body?.url === 'string' ? req.body.url.trim() : ''
+      if (!url) return reply.code(400).send({ error: '请填写 GitHub 链接或 github:owner/repo#path:/... 地址' })
+      try {
+        const imported = await platformPlugins.importGitHub(url, { target: 'platform', fetch: cfg.skillFetch })
+        return reply.code(201).send({ plugin: imported[0]!, plugins: imported, count: imported.length })
+      } catch (e) {
+        if (e instanceof PluginManifestError) return reply.code(400).send({ error: e.message })
+        throw e
+      }
+    })
+
+    admin.post<{
+      Params: { id: string }
+      Body: { name?: unknown; endpoint?: unknown; model?: unknown; apiKey?: unknown; creditCost?: unknown; creditsPerCall?: unknown }
+    }>('/api/admin/plugins/:id/create-model', async (req, reply) => {
+      const plugin = platformPlugins.get(req.params.id)
+      if (!plugin) return reply.code(404).send({ error: '找不到该插件' })
+      const base = profileInputFromPlugin(plugin)
+      const b = req.body ?? {}
+      const rawCost = b.creditCost ?? b.creditsPerCall
+      try {
+        const created = platform.createModel({
+          ...base,
+          ...(typeof b.name === 'string' && b.name.trim() ? { name: b.name.trim() } : {}),
+          ...(typeof b.endpoint === 'string' && b.endpoint.trim() ? { endpoint: b.endpoint.trim() } : {}),
+          ...(typeof b.model === 'string' && b.model.trim() ? { model: b.model.trim() } : {}),
+          ...(typeof b.apiKey === 'string' && b.apiKey.trim() ? { apiKey: b.apiKey.trim() } : {}),
+          creditCost: rawCost !== undefined ? Number(rawCost) : plugin.modelKind === 'video' ? 20 : plugin.modelKind === 'image' ? 5 : 2,
+          enabled: true,
+        })
+        return reply.code(201).send(created)
+      } catch (e) {
+        if (e instanceof PlatformError) return reply.code(e.status).send({ error: e.message })
+        throw e
+      }
+    })
+
+    admin.delete<{ Params: { id: string } }>('/api/admin/plugins/:id', async (req, reply) => {
+      try {
+        return platformPlugins.remove(req.params.id, 'platform')
+          ? reply.code(204).send()
+          : reply.code(404).send({ error: '找不到该平台插件' })
+      } catch (e) {
+        if (e instanceof PluginManifestError) return reply.code(400).send({ error: e.message })
+        throw e
+      }
+    })
+
     // ---- platform preset skills (SKILL.md)
     const kindOf = (v: unknown) => (isSkillKind(v) ? v : undefined)
 
@@ -230,9 +312,18 @@ export function installCommercialAdminRoutes(app: FastifyInstance, cfg: Commerci
     admin.post<{ Body: { url?: unknown; kind?: unknown } }>('/api/admin/skills/import-url', async (req, reply) => {
       if (typeof req.body?.url !== 'string' || !req.body.url.trim()) return reply.code(400).send({ error: '请填写 GitHub 链接' })
       try {
-        const { files, sourceUrl } = await fetchGitHubSkill(req.body.url, { fetch: cfg.skillFetch })
-        const { body: _b, ...meta } = platformSkills.importFiles(files, { kind: kindOf(req.body.kind), sourceUrl, target: 'platform' })
-        return reply.code(201).send(meta)
+        const { bundles, sourceUrl } = await fetchGitHubSkills(req.body.url, { fetch: cfg.skillFetch })
+        const metas = bundles.map((b) => {
+          const { body: _b, ...m } = platformSkills.importFiles(b.files, {
+            kind: kindOf(req.body.kind),
+            sourceUrl,
+            target: 'platform',
+            lenient: true,
+            fallbackName: b.folder,
+          })
+          return m
+        })
+        return reply.code(201).send({ ...metas[0]!, imported: metas, count: metas.length })
       } catch (e) {
         if (e instanceof SkillError) return reply.code(400).send({ error: e.message })
         throw e
@@ -242,8 +333,17 @@ export function installCommercialAdminRoutes(app: FastifyInstance, cfg: Commerci
     admin.post<{ Querystring: { kind?: string }; Body: Buffer }>('/api/admin/skills/import-zip', { bodyLimit: 20 * 1024 * 1024 }, async (req, reply) => {
       if (!Buffer.isBuffer(req.body)) return reply.code(415).send({ error: '请上传 zip 压缩包' })
       try {
-        const { body: _b, ...meta } = platformSkills.importFiles(skillFilesFromZip(req.body), { kind: kindOf(req.query.kind), target: 'platform' })
-        return reply.code(201).send(meta)
+        const bundles = skillBundlesFromZip(req.body)
+        const metas = bundles.map((b) => {
+          const { body: _b, ...m } = platformSkills.importFiles(b.files, {
+            kind: kindOf(req.query.kind),
+            target: 'platform',
+            lenient: true,
+            fallbackName: b.folder,
+          })
+          return m
+        })
+        return reply.code(201).send({ ...metas[0]!, imported: metas, count: metas.length })
       } catch (e) {
         if (e instanceof SkillError) return reply.code(400).send({ error: e.message })
         throw e

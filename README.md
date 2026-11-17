@@ -15,7 +15,7 @@
 
 <p align="center"><img src="docs/images/pipeline.webp" alt="画布上的一条完整流程：参考图反推、出图、生成视频和配音，右侧是所选节点的属性" width="100%"></p>
 
-- 当前版本：**v1.0.0-rc.27**（候选版，在 [Releases](https://github.com/HaizhuAI/HaizhuInfinityCanvas/releases) 标为 Pre-release）
+- 当前版本：**v1.0.0-rc.28**（候选版，在 [Releases](https://github.com/HaizhuAI/HaizhuInfinityCanvas/releases) 标为 Pre-release）
 - 源码状态：**公开仓库（源码可见）**，但尚未授予开源许可，保留所有权利（见 [LICENSE](./LICENSE)）
 - 目标平台：网页版（浏览器 / Docker，可开启注册登录部署成多人网站）· Windows 桌面版 · macOS 桌面版（Apple 芯片 / Intel）· Linux 桌面版（x64 / arm64）
 
@@ -86,6 +86,7 @@
 15. **批量与复核**：一个批量节点放一批提示词、一组图片或一张 CSV，下游每条运行一次（每条单独缓存、单独计费，失败的条目单独重试），两个批量可以交叉或配对；结果多了用复核网格看完全部版本与条目，键盘打 好 / 待定 / 不要 标签、选用（见[使用指南](./docs/03-guide/canvas-basics.md#批量一批条目每条运行一次rc22-起)）。
 16. **工作台手感**：剧本（.txt / .md / .docx）和 CSV 直接拖进画布；选中的结果一键打包成一个按画布顺序编号、带清单的 ZIP；生成前在节点上看到预计费用；Claude Code 改了画布会写明改了什么，可定位、可只撤销它的改动；需要反馈问题时一键导出不含密钥的诊断包（依据：本机实际运行 BeefTV 的[对比](./docs/00-research/07-beeftv.md)）。
 17. **独立生图/视频创作工作台 + 可移植素材包 + 双服务端物理分包**：顶栏一键秒切**无限画布 | 生图工作台 | 视频工作台**，在独立工作台高频抽卡生图、首尾帧/多参考图生视频后一键「送入当前画布 / 新建画布精修」；支持导入与打包导出 `.hzpack` 素材包（角色主体、场景锚点、提示词模板）并供 MCP Agent 调用；服务端物理拆分为**开放自托管版**（`apps/server`，与桌面端同构开放自治）与**企业商业封闭版**（`apps/server-commercial`，强制登录、平台密封 API 密钥池、算力积分预扣与失败自动退回、充值卡密、HMAC 支付回调与 `/admin` 运营后台），并完成画布节点 `React.memo` 与按需分包流畅度重构（见[平台二次调研](./docs/00-research/08-platform-and-toonflow-v2.md)）。
+18. **第三方协议插件生态 + ComfyUI 本机工作流直连 + 第三方全格式 Skill 兼容**：新增零 `eval` 声明式协议插件与 ComfyUI API 工作流插件中心（`设置 → 插件生态` 及商业版 `/admin → 协议与工作流插件`），开箱内置 **生数 Vidu 视频**、**Gemini 原生多模态生图/局部改图**、**Google Veo 视频**、**Fish Audio 角色配音**、**Suno AI 短剧配乐** 与 **ComfyUI 本机生图/视频工作流** 7 款官方插件，并补齐 **ComfyUI 原生适配器**（自动检测本地 Checkpoint/UNET、参考图自动上传、队列位次追踪与中断取消）与 **WaveSpeed AI 原生适配器**；全面升级第三方 Skill 兼容性（支持 DSH `github:owner/repo#path:/...` 规范、多 Skill 仓库一键批量导入、YAML 未转义冒号自动修复、`aid-skill.json` 与伴随参考文档、GB18030 中文压缩包及本机 `~/.claude/skills` / `~/.codex/skills` / `~/.agents/skills` 自动发现），内置扩展至 **8 款开箱即用创作 Skill**，并支持一键导出兼容 Claude Code / Codex / Cursor 的标准 **Agent Plugin v1.0.0 便携插件包（`.zip`）**（见[六大开源项目深度对标调研](./docs/00-research/09-six-oss-canvases-and-plugins.md)）。
 
 
 ## 文档导航
@@ -100,6 +101,7 @@
 | [docs/00-research/06-toonflow.md](./docs/00-research/06-toonflow.md) | 参考调研：下载并运行 Toonflow（开源 AI 短剧平台），逐项对比，rc.20 采用了什么、没采用什么 |
 | [docs/00-research/07-beeftv.md](./docs/00-research/07-beeftv.md) | 参考调研：BeefTV 的结构与画布交互（静态阅读，只借鉴思路），rc.21 采用了什么、没采用什么 |
 | [docs/00-research/08-platform-and-toonflow-v2.md](./docs/00-research/08-platform-and-toonflow-v2.md) | 二次调研与全栈架构升级：Toonflow-app 及 Lovart/TapNow/FLORA/即梦/可灵对标、流畅度重构、独立生图/视频工作台与双服务端物理拆分方案 |
+| [docs/00-research/09-six-oss-canvases-and-plugins.md](./docs/00-research/09-six-oss-canvases-and-plugins.md) | 六大开源画布与插件项目（infinite / cowart / open-source-canvas / wtt-dsh-plugin / video-canvas / aid-studio）深度对标与插件/Skill 生态设计 |
 | [docs/01-architecture/ADR-0001-tech-stack.md](./docs/01-architecture/ADR-0001-tech-stack.md) | 技术选型决策记录 |
 | [docs/01-architecture/ADR-0002-ui-design-system.md](./docs/01-architecture/ADR-0002-ui-design-system.md) | 动效决策（GSAP / Galaxy / Taste Skill；配色与布局已由 ADR-0003 取代） |
 | [docs/01-architecture/ADR-0003-studio-design-system.md](./docs/01-architecture/ADR-0003-studio-design-system.md) | 「工作室」设计系统：面向图片 / 视频创作者的内容优先界面（UI-UX-Pro-Max；配色字体已由 ADR-0005 取代） |

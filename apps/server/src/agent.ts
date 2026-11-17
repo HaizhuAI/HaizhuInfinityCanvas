@@ -59,6 +59,7 @@ export type ChangeEvent =
   | { kind: 'projects' }
   | { kind: 'workbench'; itemId: string }
   | { kind: 'packs' }
+  | { kind: 'plugins' }
 
 type Listener = (e: ChangeEvent) => void
 

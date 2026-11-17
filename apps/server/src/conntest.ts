@@ -1,6 +1,9 @@
 import { checkUrl } from './netguard'
-import { ADAPTER_LABEL, type AdapterId } from '@hzc/core'
-import { ARK_DEFAULT, DASHSCOPE_DEFAULT, ELEVENLABS_DEFAULT, KLING_DEFAULT, MINIMAX_DEFAULT, RUNWAY_DEFAULT, SILICONFLOW_DEFAULT, ZHIPU_DEFAULT } from './vendors'
+import { ADAPTER_LABEL, type AdapterId, type HzcPluginManifest } from '@hzc/core'
+import { COMFYUI_DEFAULT, testComfyConnection } from './comfyui'
+import { testCustomHttpConnection } from './customHttp'
+import { ARK_DEFAULT, DASHSCOPE_DEFAULT, ELEVENLABS_DEFAULT, KLING_DEFAULT, MINIMAX_DEFAULT, RUNWAY_DEFAULT, SILICONFLOW_DEFAULT, WAVESPEED_DEFAULT, ZHIPU_DEFAULT } from './vendors'
+// imported above
 
 /**
  * "Test connection" for a model profile. Only free, read-only requests are used — listing models
@@ -17,7 +20,7 @@ const MAX_BYTES = 2_000_000
 const DEFAULT_ENDPOINT: Partial<Record<AdapterId, string>> = {
   ollama: 'http://127.0.0.1:11434', replicate: 'https://api.replicate.com/v1', fal: 'https://queue.fal.run',
   ark: ARK_DEFAULT, dashscope: DASHSCOPE_DEFAULT, kling: KLING_DEFAULT, minimax: MINIMAX_DEFAULT, runway: RUNWAY_DEFAULT,
-  zhipu: ZHIPU_DEFAULT, siliconflow: SILICONFLOW_DEFAULT, elevenlabs: ELEVENLABS_DEFAULT,
+  zhipu: ZHIPU_DEFAULT, siliconflow: SILICONFLOW_DEFAULT, elevenlabs: ELEVENLABS_DEFAULT, wavespeed: WAVESPEED_DEFAULT, comfyui: COMFYUI_DEFAULT,
 }
 /** an id no provider has: asking for it costs nothing and tells a bad key (401) from a good one (404) */
 const NO_SUCH_TASK = '00000000-0000-0000-0000-000000000000'
@@ -58,9 +61,16 @@ function explainNetwork(e: unknown): string {
   return `无法连接：${code || (err.cause as Error | undefined)?.message || err.message}`
 }
 
-export async function testConnection(adapter: AdapterId, endpointIn: string, apiKey?: string, signal?: AbortSignal): Promise<ConnTestResult> {
+export async function testConnection(adapter: AdapterId, endpointIn: string, apiKey?: string, signal?: AbortSignal, opts?: { plugin?: HzcPluginManifest }): Promise<ConnTestResult> {
   const endpoint = (endpointIn || DEFAULT_ENDPOINT[adapter] || '').trim()
   if (adapter === 'fal') return { status: 'skipped', message: 'fal.ai 没有免费的连接测试接口。保存后运行一次节点即可验证（会按次计费）。' }
+  try {
+    if (adapter === 'comfyui') return await testComfyConnection(endpoint, apiKey, signal)
+    if (adapter === 'custom-http') return await testCustomHttpConnection(endpoint, apiKey, opts?.plugin, signal)
+  } catch (e) {
+    if (signal?.aborted) throw e
+    return { status: 'error', message: explainNetwork(e) }
+  }
   const native = adapter in NATIVE_TESTS
   if (!['openai-compat', 'ollama', 'replicate'].includes(adapter) && !native) return { status: 'skipped', message: `适配器 ${adapter} 暂不支持连接测试。` }
   if (!/^https?:\/\//i.test(endpoint)) return { status: 'error', message: '接口地址需要以 http:// 或 https:// 开头。' }
@@ -135,5 +145,7 @@ const NATIVE_TESTS: Partial<Record<AdapterId, NativeTest>> = {
     const list = Array.isArray(r.json) ? (r.json as { model_id?: string; can_do_text_to_speech?: boolean }[]) : []
     const models = list.filter((m) => m && m.can_do_text_to_speech !== false).map((m) => String(m.model_id ?? '')).filter(Boolean)
     return { status: 'ok', message: `连接成功，可用语音模型 ${models.length} 个。音色在节点里填 voice_id（ElevenLabs → Voices 里复制）。`, models }
+  },
+  wavespeed: async (b, k, s) => { return keyAccepted('WaveSpeed AI', await getJson(`${b}/predictions/00000000000000000000000000000000/result`, k, s), k, MODEL_HINT)
   },
 }

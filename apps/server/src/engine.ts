@@ -10,6 +10,7 @@ import { handlerFor, NodeError, type HandlerCtx } from './handlers'
 import { ProviderError } from './providers'
 import { SecretError } from './secrets'
 import type { SkillStore } from './skills'
+import { resolveProfilePlugin, type PluginStore } from './plugins'
 import { DEFAULT_DIRECTOR_SKILL } from './handlers'
 import type { ModelProfile } from '@hzc/core'
 
@@ -161,12 +162,14 @@ export class Engine {
   private active = new Map<string, string>()
 
   isRunning(projectId: string): boolean { return this.active.has(projectId) }
+  setPlugins(plugins: PluginStore) { this.plugins = plugins }
   /** any run in progress (a workspace with one must not be closed) */
   get busy(): boolean { return this.active.size > 0 }
 
   private chatAdapter?: HandlerCtx['chatAdapter']
   private pollDelays?: number[]
   private skills?: SkillStore
+  private plugins?: PluginStore
   private onRun?: () => void
   private profileCatalog?: ProfileCatalog
   private billing?: EngineBillingHooks
@@ -176,11 +179,12 @@ export class Engine {
   constructor(
     private store: Store,
     private assets: AssetStore,
-    opts: { chatAdapter?: HandlerCtx['chatAdapter']; /** test hook: provider polling schedule */ pollDelays?: number[]; skills?: SkillStore; maxParallel?: number; /** usage counting (accounts mode) */ onRun?: () => void; profileCatalog?: ProfileCatalog; billing?: EngineBillingHooks } = {},
+    opts: { chatAdapter?: HandlerCtx['chatAdapter']; /** test hook: provider polling schedule */ pollDelays?: number[]; skills?: SkillStore; plugins?: PluginStore; maxParallel?: number; /** usage counting (accounts mode) */ onRun?: () => void; profileCatalog?: ProfileCatalog; billing?: EngineBillingHooks } = {},
   ) {
     this.chatAdapter = opts.chatAdapter
     this.pollDelays = opts.pollDelays
     this.skills = opts.skills
+    this.plugins = opts.plugins
     this.onRun = opts.onRun
     this.profileCatalog = opts.profileCatalog
     this.billing = opts.billing
@@ -199,7 +203,8 @@ export class Engine {
     if (!p) return { key: 'local', max: 1 }
     const own = clampInt(p.defaults?._concurrency, 1, MAX_PARALLEL_CAP)
     if (own) return { key: `p:${p.id}`, max: own }
-    if (p.adapter === 'ollama') return { key: `ollama:${p.endpoint.replace(/\/+$/, '').toLowerCase()}`, max: 1 }
+    if (p.adapter === 'ollama') return { key: `ollama:${(p.endpoint || 'http://127.0.0.1:11434').replace(/\/+$/, '').toLowerCase()}`, max: 1 }
+    if (p.adapter === 'comfyui') return { key: `comfyui:${(p.endpoint || 'http://127.0.0.1:8188').replace(/\/+$/, '').toLowerCase()}`, max: 1 }
     return { key: `p:${p.id}`, max: DEFAULT_PER_MODEL }
   }
 
@@ -342,7 +347,7 @@ export class Engine {
       type: n.type,
       // how batches are combined decides which entries run, never what one entry makes
       data: { text: n.data.text, params: withoutBatchJoin(n.data.params), assetId: n.data.assetId, profileId: n.data.profileId },
-      profile: p ? { adapter: p.adapter, endpoint: p.endpoint, model: p.model, defaults: p.defaults, updatedAt: p.updatedAt } : null,
+      profile: p ? { adapter: p.adapter, endpoint: p.endpoint, model: p.model, defaults: p.defaults, updatedAt: p.updatedAt, plugin: (p.adapter === 'comfyui' || p.adapter === 'custom-http') ? resolveProfilePlugin(p, this.plugins) : undefined } : null,
       // editing a skill's instructions must invalidate cached director results
       skill: n.type === 'director' ? (this.skills?.instructions(String(n.data.params?.skill || DEFAULT_DIRECTOR_SKILL)) ?? null)
         : n.type === 'image-reverse' && n.data.params?.skill ? (this.skills?.instructions(String(n.data.params.skill)) ?? null) : undefined,
@@ -401,7 +406,7 @@ export class Engine {
         const out = await handlerFor(node.type)({
           node, inputs, sources, profile,
           apiKey: profile ? catalog.getApiKey(profile.id) : undefined,
-          assets: this.assets, signal: run.ctrl.signal, chatAdapter: this.chatAdapter, skills: this.skills, graph,
+          assets: this.assets, signal: run.ctrl.signal, chatAdapter: this.chatAdapter, skills: this.skills, plugins: this.plugins, graph,
           job: { store: this.store, projectId: run.projectId, nodeId: node.id, cacheKey: key, force, report, pollDelays: this.pollDelays },
         })
         this.billing?.afterCall?.({ ...billCtx, ok: true, hold })

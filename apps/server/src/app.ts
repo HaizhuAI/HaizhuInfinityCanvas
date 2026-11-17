@@ -7,8 +7,8 @@ import { ADAPTERS, sanitizeEditedStoryboard, shotsPromptText, StoryboardParseErr
 import type { Store } from './db'
 import { QuotaError, type AssetStore } from './assets'
 import type { Engine } from './engine'
-import { SkillError, isSkillKind, type SkillStore } from './skills'
-import { fetchGitHubSkill, skillFilesFromZip } from './skillImport'
+import { SkillError, isSkillKind, discoverLocalSkills, importLocalSkill, type LocalSkillRoot, type SkillStore } from './skills'
+import { fetchGitHubSkills, skillBundlesFromZip } from './skillImport'
 import { extractFrame, extractLastFrame, ffmpegInfo, MediaError, withTemp } from './media'
 import { testConnection } from './conntest'
 import { runAssistant, type CanvasSummary, type ChatTurn } from './assistant'
@@ -28,10 +28,12 @@ import { installAuth, type AuthConfig } from './auth'
 import type { Workspace } from './workspaces'
 import { PackStore } from './assetPacks'
 import { installPackRoutes } from './packRoutes'
+import { PluginStore, buildAgentPluginZip, resolveProfilePlugin } from './plugins'
+import { installPluginRoutes } from './pluginRoutes'
 import { installWorkbenchRoutes } from './workbench'
 import type { HandlerCtx } from './handlers'
 
-export const APP_VERSION = '1.0.0-rc.27'
+export const APP_VERSION = '1.0.0-rc.28'
 
 export interface AppOptions {
   /** single-user mode (desktop app, one WebUI): the one workspace. Absent in accounts mode. */
@@ -40,6 +42,8 @@ export interface AppOptions {
   engine?: Engine
   skills?: SkillStore
   packs?: PackStore
+  plugins?: PluginStore
+  localSkillRoots?: LocalSkillRoot[]
   chatAdapter?: HandlerCtx['chatAdapter']
   pollDelays?: number[]
   /** how GitHub archives are downloaded (tests replace it) */
@@ -73,7 +77,7 @@ export interface AppOptions {
 }
 
 /** what a request works on: the signed-in user's workspace, or the single workspace */
-type Ws = Pick<Workspace, 'store' | 'assets' | 'engine' | 'skills' | 'packs'> & { backups?: Backups; recovery?: RecoveryNote }
+type Ws = Pick<Workspace, 'store' | 'assets' | 'engine' | 'skills' | 'packs' | 'plugins'> & { backups?: Backups; recovery?: RecoveryNote }
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -100,11 +104,13 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         engine: opts.engine,
         skills: opts.skills,
         packs: opts.packs ?? new PackStore(opts.assets.dataDir),
+        plugins: opts.plugins ?? new PluginStore(opts.assets.dataDir),
         backups: opts.backups,
         recovery: opts.recovery,
       }
     : undefined
   if (!single && !opts.accounts) throw new Error('buildApp needs a workspace (store, assets, engine, skills) or accounts')
+  if (single && opts.engine) opts.engine.setPlugins(single.plugins)
   // fail closed: in accounts mode a request without a signed-in user never gets anyone's workspace
   const ws = (req: FastifyRequest): Ws => {
     if (opts.accounts) {
@@ -170,7 +176,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   })
 
   /** free, read-only connectivity check (lists models where the provider allows it) */
-  app.post<{ Body: { adapter?: unknown; endpoint?: unknown; apiKey?: unknown; profileId?: unknown } }>('/api/profiles/test', async (req, reply) => {
+  app.post<{ Body: { adapter?: unknown; endpoint?: unknown; apiKey?: unknown; profileId?: unknown; pluginId?: unknown } }>('/api/profiles/test', async (req, reply) => {
     const b = req.body ?? {}
     if (typeof b.adapter !== 'string' || !(ADAPTERS as readonly string[]).includes(b.adapter)) return reply.code(400).send({ error: 'unknown adapter' })
     // editing a saved profile without retyping its key: use the stored one (never sent back)
@@ -178,7 +184,10 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (!key && typeof b.profileId === 'string') {
       try { key = ws(req).store.getApiKey(b.profileId) } catch (e) { return { status: 'error', message: (e as Error).message } }
     }
-    return testConnection(b.adapter as AdapterId, typeof b.endpoint === 'string' ? b.endpoint : '', key)
+    const w = ws(req)
+    const saved = typeof b.profileId === 'string' ? w.store.getProfile(b.profileId) : undefined
+    const plugin = typeof b.pluginId === 'string' && b.pluginId ? w.plugins.get(b.pluginId) : saved ? resolveProfilePlugin(saved, w.plugins) : undefined
+    return testConnection(b.adapter as AdapterId, typeof b.endpoint === 'string' ? b.endpoint : '', key, undefined, { plugin })
   })
 
   app.delete<{ Params: { id: string } }>('/api/profiles/:id', async (req, reply) =>
@@ -413,6 +422,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   // ---- asset packs (.hzpack) & standalone image/video creation workbenches (rc.27)
   installPackRoutes(app, { ws, allowUserWrite: true })
+  installPluginRoutes(app, { ws, allowUserWrite: true, skillFetch: opts.skillFetch })
   installWorkbenchRoutes(app, {
     ws,
     chatAdapter: opts.chatAdapter,
@@ -456,7 +466,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     reply.raw.on('close', () => { if (!reply.raw.writableEnded) ctrl.abort() })
     try {
       return await runAssistant({
-        profile, apiKey, adapter: chatAdapterFor(profile.adapter), message, history, canvas, signal: ctrl.signal,
+        profile, apiKey, adapter: chatAdapterFor(profile.adapter, ws(req).plugins), message, history, canvas, signal: ctrl.signal,
         skills: ws(req).skills.list().filter((x) => x.kind === 'director').map((x) => x.name),
         kinds: [...new Set(ws(req).store.listProfiles().map((p) => p.kind))],
       })
@@ -499,7 +509,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const ctrl = new AbortController()
     reply.raw.on('close', () => { if (!reply.raw.writableEnded) ctrl.abort() })
     try {
-      const text = cleanOptimizedPrompt(await chatAdapterFor(profile.adapter).chat(profile, apiKey, { system, prompt: user, images, signal: ctrl.signal }))
+      const text = cleanOptimizedPrompt(await chatAdapterFor(profile.adapter, ws(req).plugins).chat(profile, apiKey, { system, prompt: user, images, signal: ctrl.signal }))
       if (!text) return reply.code(502).send({ error: '文本模型没有给出改写结果，请重试或换一个模型' })
       return { prompt: text, family, familyLabel: PROMPT_FAMILY_LABEL[family], skill: skill?.name }
     } catch (e) {
@@ -525,9 +535,12 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.post<{ Body: { url?: unknown; kind?: unknown } }>('/api/skills/import-url', async (req, reply) => {
     if (typeof req.body?.url !== 'string' || !req.body.url.trim()) return reply.code(400).send({ error: '请填写 GitHub 链接' })
     try {
-      const { files, sourceUrl } = await fetchGitHubSkill(req.body.url, { fetch: opts.skillFetch })
-      const { body: _b, ...meta } = ws(req).skills.importFiles(files, { kind: kindOf(req.body.kind), sourceUrl })
-      return reply.code(201).send(meta)
+      const { bundles, sourceUrl } = await fetchGitHubSkills(req.body.url, { fetch: opts.skillFetch })
+      const metas = bundles.map((b) => {
+        const { body: _b, ...m } = ws(req).skills.importFiles(b.files, { kind: kindOf(req.body.kind), sourceUrl, lenient: true, fallbackName: b.folder })
+        return m
+      })
+      return reply.code(201).send({ ...metas[0]!, imported: metas, count: metas.length })
     } catch (e) {
       if (e instanceof SkillError) return reply.code(400).send({ error: e.message })
       throw e
@@ -537,8 +550,12 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.post<{ Querystring: { kind?: string }; Body: Buffer }>('/api/skills/import-zip', { bodyLimit: 20 * 1024 * 1024 }, async (req, reply) => {
     if (!Buffer.isBuffer(req.body)) return reply.code(415).send({ error: '请上传 zip 压缩包' })
     try {
-      const { body: _b, ...meta } = ws(req).skills.importFiles(skillFilesFromZip(req.body), { kind: kindOf(req.query.kind) })
-      return reply.code(201).send(meta)
+      const bundles = skillBundlesFromZip(req.body)
+      const metas = bundles.map((b) => {
+        const { body: _b, ...m } = ws(req).skills.importFiles(b.files, { kind: kindOf(req.query.kind), lenient: true, fallbackName: b.folder })
+        return m
+      })
+      return reply.code(201).send({ ...metas[0]!, imported: metas, count: metas.length })
     } catch (e) {
       if (e instanceof SkillError) return reply.code(400).send({ error: e.message })
       throw e
@@ -546,7 +563,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   })
   app.put<{ Params: { name: string }; Body: { kind?: unknown } }>('/api/skills/:name/kind', async (req, reply) => {
     const kind = kindOf(req.body?.kind)
-    if (!kind) return reply.code(400).send({ error: 'kind 必须是 director 或 image-reverse' })
+    if (!kind) return reply.code(400).send({ error: 'kind 必须是 director、image-reverse 或 prompt' })
     try {
       const s = ws(req).skills.setKind(req.params.name, kind)
       if (!s) return reply.code(404).send({ error: 'not found' })
@@ -560,6 +577,23 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.delete<{ Params: { name: string } }>('/api/skills/:name', async (req, reply) => {
     try {
       return ws(req).skills.remove(req.params.name) ? reply.code(204).send() : reply.code(404).send({ error: 'not found' })
+    } catch (e) {
+      if (e instanceof SkillError) return reply.code(400).send({ error: e.message })
+      throw e
+    }
+  })
+  app.get('/api/skills/discover-local', async (req) => {
+    const w = ws(req)
+    if (!opts.localFiles) return { available: false, skills: [] }
+    return { available: true, skills: discoverLocalSkills(w.skills, opts.localSkillRoots) }
+  })
+  app.post<{ Body: { dir?: unknown; kind?: unknown } }>('/api/skills/import-local', async (req, reply) => {
+    if (!opts.localFiles) return reply.code(403).send({ error: '仅桌面版或本机开放式服务端支持从本机目录发现并导入 Skill' })
+    const dir = typeof req.body?.dir === 'string' ? req.body.dir.trim() : ''
+    if (!dir) return reply.code(400).send({ error: '请指定要导入的本地 Skill 目录' })
+    try {
+      const { body: _b, ...meta } = importLocalSkill(ws(req).skills, dir, { kind: kindOf(req.body?.kind), customRoots: opts.localSkillRoots })
+      return reply.code(201).send(meta)
     } catch (e) {
       if (e instanceof SkillError) return reply.code(400).send({ error: e.message })
       throw e
@@ -763,7 +797,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     mcpFailures.ok(req.ip)
     const version = req.headers['mcp-protocol-version']
     if (typeof version === 'string' && !(MCP_PROTOCOLS as readonly string[]).includes(version)) return reply.code(400).send(mcpError(-32600, `Unsupported MCP-Protocol-Version ${version}`))
-    const ctx = { store: w.store, assets: w.assets, engine: w.engine, skills: w.skills, packs: w.packs, version: APP_VERSION, localFiles: !!opts.localFiles }
+    const ctx = { store: w.store, assets: w.assets, engine: w.engine, skills: w.skills, packs: w.packs, plugins: w.plugins, version: APP_VERSION, localFiles: !!opts.localFiles }
     const body = req.body
     if (Array.isArray(body)) {
       const answers = (await Promise.all(body.slice(0, 50).map((m) => handleMcpMessage(m, ctx)))).filter((x) => x !== null)
@@ -793,6 +827,23 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     reply.header('content-type', 'text/markdown; charset=utf-8').header('cache-control', 'no-store')
     if (req.query.download) reply.header('content-disposition', 'attachment; filename="SKILL.md"')
     return AGENT_SKILL
+  })
+  app.get('/api/agent-access/plugin.zip', async (req, reply) => {
+    ws(req)
+    const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'
+    const hostHeader = typeof req.headers.host === 'string' && req.headers.host ? req.headers.host : '127.0.0.1:8787'
+    const token = !opts.accounts ? opts.agentAccess?.token() : undefined
+    const zip = buildAgentPluginZip({
+      version: APP_VERSION,
+      origin: `${proto}://${hostHeader}`,
+      token,
+      desktop: opts.desktop,
+    })
+    reply.header('content-type', 'application/zip')
+    reply.header('content-disposition', 'attachment')
+    reply.header('x-content-type-options', 'nosniff')
+    reply.header('cache-control', 'no-store')
+    return reply.send(zip)
   })
 
   app.get('/api/agent-access', async (req, reply) => {

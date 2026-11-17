@@ -50,7 +50,7 @@ describe('built-in skills', () => {
     expect(dirs.length).toBeGreaterThanOrEqual(3)
     for (const d of dirs) {
       const s = parseSkill(readFileSync(join(BUILTIN, d, 'SKILL.md'), 'utf8'), 'builtin', d) // throws on any violation
-      expect(s.metadata['hzc-kind']).toBe('director')
+      expect(['director', 'image-reverse', 'prompt']).toContain(s.metadata['hzc-kind'])
     }
     expect(skills.list().map((s) => s.name)).toEqual(expect.arrayContaining(['director-short-film', 'director-product-ad', 'storyboard-from-script']))
   })

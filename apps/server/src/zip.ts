@@ -117,7 +117,11 @@ export function readZip(buf: Buffer, limits: { maxEntries?: number; maxTotal?: n
       const xlen = buf.readUInt16LE(p + 30)
       const clen = buf.readUInt16LE(p + 32)
       const lho = buf.readUInt32LE(p + 42)
-      const name = buf.toString('utf8', p + 46, p + 46 + nlen)
+      const nameSlice = buf.subarray(p + 46, p + 46 + nlen)
+      let name = nameSlice.toString('utf8')
+      if (!(flags & 0x0800) && name.includes('\uFFFD')) {
+        try { name = new TextDecoder('gb18030').decode(nameSlice) } catch { /* keep utf8 */ }
+      }
       p += 46 + nlen + xlen + clen
       if (name.endsWith('/')) continue
       if (flags & 1) throw new ZipError('encrypted archives are not supported')

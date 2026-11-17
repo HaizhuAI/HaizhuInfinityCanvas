@@ -14,7 +14,8 @@ import { QuotaError, type AssetStore } from './assets'
 import type { Engine } from './engine'
 import type { SkillStore } from './skills'
 import { PackStore } from './assetPacks'
-import { AssetPackError } from '@hzc/core'
+import { PluginStore } from './plugins'
+import { AssetPackError, PluginManifestError, profileInputFromPlugin, validateProfileInput } from '@hzc/core'
 import { extractFrame, ffmpegInfo, MediaError, probe, requireFfmpeg, run as runCmd, withTemp } from './media'
 import { shotsToGraph, splitShots, SPLIT_MAX_SHOTS, videoOfNode } from './shots'
 import {
@@ -41,6 +42,7 @@ export interface McpContext {
   engine: Engine
   skills: SkillStore
   packs?: PackStore
+  plugins?: PluginStore
   version: string
   /** the server runs on this machine for one person: tools may read local files and return file paths */
   localFiles: boolean
@@ -1064,6 +1066,62 @@ const TOOLS: Tool[] = [
           if (e instanceof AssetPackError || e instanceof QuotaError) throw new ToolError(e.message)
           throw e
         }
+      }
+      throw new ToolError(`不支持的 action「${act}」`)
+    },
+  },
+  {
+    name: 'plugins', title: '浏览与接入插件',
+    description: 'List installed or built-in provider protocol & ComfyUI workflow plugins (action="list"), inspect a plugin manifest (action="get"), import a local .json / ComfyUI workflow_api.json / .zip plugin on desktop/local servers (action="import_file"), or create a model profile from a plugin (action="create_profile").',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'get', 'import_file', 'create_profile'], description: 'default "list"' },
+        plugin_id: { type: 'string', description: 'required for get / create_profile' },
+        file_path: { type: 'string', description: 'local absolute path to a plugin .json, ComfyUI workflow_api.json, or .zip when action="import_file"' },
+        name: { type: 'string', description: 'optional model profile name when action="create_profile"' },
+        endpoint: { type: 'string', description: 'optional custom endpoint URL when action="create_profile"' },
+        model: { type: 'string', description: 'optional model ID / checkpoint name when action="create_profile"' },
+      },
+    },
+    run: async (a, ctx) => {
+      const plugins = ctx.plugins ?? new PluginStore(ctx.assets.dataDir)
+      const act = s(a.action)?.trim() || 'list'
+      if (act === 'list') return { plugins: plugins.list() }
+      if (act === 'get') {
+        const pid = need(a, 'plugin_id')
+        const detail = plugins.get(pid)
+        if (!detail) throw new ToolError(`找不到插件「${pid}」`)
+        return { plugin: detail }
+      }
+      if (act === 'import_file') {
+        if (!ctx.localFiles) throw new ToolError('只有桌面版或本机开放式服务端支持从本地路径导入插件或 ComfyUI 工作流')
+        const fp = need(a, 'file_path')
+        if (!isAbsolute(fp) || !existsSync(fp)) throw new ToolError(`找不到本地插件文件：${fp}`)
+        try {
+          const imported = plugins.importBuffer(readFileSync(fp), 'user', fp.split(/[\\/]/).pop())
+          hubFor(ctx.store).emit({ kind: 'plugins' })
+          return { plugins: imported, count: imported.length }
+        } catch (e) {
+          if (e instanceof PluginManifestError) throw new ToolError(e.message)
+          throw e
+        }
+      }
+      if (act === 'create_profile') {
+        const pid = need(a, 'plugin_id')
+        const detail = plugins.get(pid)
+        if (!detail) throw new ToolError(`找不到插件「${pid}」`)
+        const base = profileInputFromPlugin(detail)
+        const v = validateProfileInput({
+          ...base,
+          ...(s(a.name)?.trim() ? { name: s(a.name)!.trim() } : {}),
+          ...(s(a.endpoint)?.trim() ? { endpoint: s(a.endpoint)!.trim() } : {}),
+          ...(s(a.model)?.trim() ? { model: s(a.model)!.trim() } : {}),
+        })
+        if (!v.ok) throw new ToolError(v.error)
+        const created = ctx.store.createProfile(v.value)
+        const { secretRef: _omit, ...pub } = created
+        return { profile: pub, note: detail.pluginKind === 'comfy-workflow' ? '已创建 ComfyUI 模型档案；确保本机 ComfyUI 已启动即可在画布中使用。' : '已创建协议插件模型档案；如需 API Key 请提醒用户在「设置 → 模型档案」补填密钥。' }
       }
       throw new ToolError(`不支持的 action「${act}」`)
     },

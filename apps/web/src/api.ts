@@ -3,12 +3,15 @@ import type {
   AssetPackDetail,
   AssetPackSummary,
   Estimate,
+  HzcPluginManifest,
   ModelKind,
   ModelProfileInput,
   ModelProfilePublic,
   NodeOutputs,
   NodeVersion,
   OptimizeLang,
+  PluginSource,
+  PluginSummary,
   ProjectGraph,
   ResultTag,
   RunEvent,
@@ -27,6 +30,18 @@ export interface SkillMeta {
   references: string[]
   /** the GitHub link it was imported from (import again to update) */
   sourceUrl?: string
+  imported?: SkillMeta[]
+  count?: number
+}
+
+export interface DiscoveredLocalSkill {
+  name: string
+  label: string
+  description: string
+  kind?: SkillKind
+  sourceTool: string
+  dir: string
+  installed: boolean
 }
 
 export interface AssetMeta { id: string; mime: string; size: number; name: string; createdAt: string }
@@ -279,6 +294,35 @@ async function agentSkill(): Promise<string> {
   return res.text()
 }
 
+async function downloadAgentPluginZip(): Promise<Blob> {
+  const res = await fetch('/api/agent-access/plugin.zip', { headers: authHeaders() })
+  if (!res.ok) {
+    let msg = res.statusText
+    try { msg = ((await res.json()) as { error?: string }).error ?? msg } catch { /* ignore */ }
+    throw new Error(msg)
+  }
+  return res.blob()
+}
+
+async function importPluginFile(file: File): Promise<{ plugin: PluginSummary; plugins: PluginSummary[]; count: number }> {
+  const isZip = file.name.toLowerCase().endsWith('.zip') || file.type.includes('zip')
+  const res = await fetch('/api/plugins/import', {
+    method: 'POST',
+    headers: {
+      'content-type': isZip ? 'application/zip' : 'application/json',
+      'x-file-name': encodeURIComponent(file.name),
+      ...authHeaders(),
+    },
+    body: file,
+  })
+  if (!res.ok) {
+    let msg = res.statusText
+    try { msg = ((await res.json()) as { error?: string }).error ?? msg } catch { /* ignore */ }
+    throw new Error(msg)
+  }
+  return res.json()
+}
+
 /** the text of a dropped Word file (rc.23); .txt / .md / .csv are read in the page */
 async function docxText(file: File): Promise<string> {
   const res = await fetch('/api/documents/docx-text', {
@@ -318,6 +362,7 @@ export type ChangeEvent =
   | { kind: 'projects' }
   | { kind: 'workbench'; itemId: string }
   | { kind: 'packs' }
+  | { kind: 'plugins' }
 async function streamChanges(onEvent: (e: ChangeEvent) => void, signal?: AbortSignal) {
   return readSse('/api/events', onEvent, signal)
 }
@@ -353,7 +398,7 @@ export const api = {
   savePrompt: (text: string, title?: string) => req<SavedPrompt>('POST', '/api/prompts', { text, title }),
   deletePrompt: (id: string) => req<void>('DELETE', `/api/prompts/${id}`),
   assistant: (b: AssistantRequest) => req<AssistantReply>('POST', '/api/assistant', b),
-  testProfile: (b: { adapter: string; endpoint: string; apiKey?: string; profileId?: string }) => req<ConnTest>('POST', '/api/profiles/test', b),
+  testProfile: (b: { adapter: string; endpoint: string; apiKey?: string; profileId?: string; pluginId?: string }) => req<ConnTest>('POST', '/api/profiles/test', b),
   listProjects: () => req<ProjectSummary[]>('GET', '/api/projects'),
   getProject: (id: string) => req<Project>('GET', `/api/projects/${id}`),
   createProject: (name: string, graph?: ProjectGraph) => req<Project>('POST', '/api/projects', { name, graph }),
@@ -367,6 +412,7 @@ export const api = {
   uploadAsset,
   docxText,
   agentSkill,
+  downloadAgentPluginZip,
   assetFrame: (id: string, at: number | 'last') => req<{ id: string; mime: string; size: number }>('POST', `/api/assets/${encodeURIComponent(id)}/frame`, { at }),
   saveStoryboard: (projectId: string, nodeId: string, sb: { title?: string; shots: unknown[] }) =>
     req<{ outputs: NodeOutputs; finishedAt: string; versions: number }>('PUT', `/api/projects/${encodeURIComponent(projectId)}/nodes/${encodeURIComponent(nodeId)}/storyboard`, sb),
@@ -391,6 +437,8 @@ export const api = {
   importSkillZip,
   setSkillKind: (name: string, kind: SkillKind) => req<SkillMeta>('PUT', `/api/skills/${encodeURIComponent(name)}/kind`, { kind }),
   deleteSkill: (name: string) => req<void>('DELETE', `/api/skills/${encodeURIComponent(name)}`),
+  discoverLocalSkills: () => req<{ available: boolean; skills: DiscoveredLocalSkill[] }>('GET', '/api/skills/discover-local'),
+  importLocalSkill: (dir: string, kind?: SkillKind) => req<SkillMeta>('POST', '/api/skills/import-local', { dir, kind }),
   estimate: (projectId: string, body: { nodeIds?: string[]; force?: boolean }) => req<Estimate>('POST', `/api/projects/${projectId}/estimate`, body),
   cancelRun: (runId: string) => req<{ ok: boolean }>('POST', `/api/runs/${runId}/cancel`),
   streamRun,
@@ -424,6 +472,15 @@ export const api = {
       rev?: string
     }>('POST', `/api/packs/${encodeURIComponent(id)}/install`, body),
   deletePack: (id: string) => req<void>('DELETE', `/api/packs/${encodeURIComponent(id)}`),
+
+  // ---- provider protocol & ComfyUI workflow plugins
+  listPlugins: () => req<{ plugins: PluginSummary[]; canManage: boolean }>('GET', '/api/plugins'),
+  getPlugin: (id: string) => req<HzcPluginManifest & { source: PluginSource }>('GET', `/api/plugins/${encodeURIComponent(id)}`),
+  importPluginFile,
+  importPluginUrl: (url: string) => req<{ plugin: PluginSummary; plugins: PluginSummary[]; count: number }>('POST', '/api/plugins/import-url', { url }),
+  createProfileFromPlugin: (id: string, body: { name?: string; endpoint?: string; model?: string; apiKey?: string } = {}) =>
+    req<ModelProfilePublic>('POST', `/api/plugins/${encodeURIComponent(id)}/create-profile`, body),
+  deletePlugin: (id: string) => req<void>('DELETE', `/api/plugins/${encodeURIComponent(id)}`),
 
   // ---- standalone image / video creation workbenches
   listWorkbenchItems: (kind?: 'image' | 'video', limit = 60) =>
@@ -500,6 +557,7 @@ export interface CommercialAdminOverview extends AdminOverview {
   signupBonusCredits: number
   allowAgentAccess: boolean
   presetPacks: number
+  presetPlugins?: number
   presetSkills: number
   paymentWebhookConfigured: boolean
 }
@@ -563,7 +621,7 @@ export const admin = {
   createModel: (b: Record<string, unknown>) => authReq<PlatformModelAdmin>('POST', '/api/admin/models', b),
   importModels: (models: unknown[]) => authReq<{ imported: number; models: PlatformModelAdmin[] }>('POST', '/api/admin/models/import', { models }),
   updateModel: (id: string, b: Record<string, unknown>) => authReq<PlatformModelAdmin>('PUT', `/api/admin/models/${encodeURIComponent(id)}`, b),
-  testModel: (b: { adapter: string; endpoint: string; apiKey?: string; modelId?: string }) => authReq<ConnTest>('POST', '/api/admin/models/test', b),
+  testModel: (b: { adapter: string; endpoint: string; apiKey?: string; modelId?: string; pluginId?: string }) => authReq<ConnTest>('POST', '/api/admin/models/test', b),
   deleteModel: (id: string) => authReq<void>('DELETE', `/api/admin/models/${encodeURIComponent(id)}`),
   wallets: (userIds: string[]) => authReq<{ balances: Record<string, number> }>('GET', `/api/admin/wallets?userIds=${encodeURIComponent(userIds.join(','))}`),
   userWallet: (id: string) => authReq<WalletInfo>('GET', `/api/admin/users/${encodeURIComponent(id)}/wallet`),
@@ -580,6 +638,29 @@ export const admin = {
       file.name.toLowerCase().endsWith('.json') ? 'application/json' : 'application/zip',
     ),
   deletePack: (id: string) => authReq<void>('DELETE', `/api/admin/packs/${encodeURIComponent(id)}`),
+  plugins: () => authReq<{ plugins: PluginSummary[] }>('GET', '/api/admin/plugins'),
+  uploadPlugin: (file: File) => {
+    const isZip = file.name.toLowerCase().endsWith('.zip') || file.type.includes('zip')
+    return fetch('/api/admin/plugins', {
+      method: 'POST',
+      headers: {
+        'content-type': isZip ? 'application/zip' : 'application/json',
+        'x-file-name': encodeURIComponent(file.name),
+      },
+      body: file,
+    }).then(async (res) => {
+      if (!res.ok) {
+        let msg = res.statusText
+        try { msg = ((await res.json()) as { error?: string }).error ?? msg } catch { /* ignore */ }
+        throw new ApiError(msg, res.status)
+      }
+      return res.json() as Promise<{ plugin: PluginSummary; plugins: PluginSummary[]; count: number }>
+    })
+  },
+  importPluginUrl: (url: string) => authReq<{ plugin: PluginSummary; plugins: PluginSummary[]; count: number }>('POST', '/api/admin/plugins/import-url', { url }),
+  createModelFromPlugin: (id: string, body: { name?: string; endpoint?: string; model?: string; apiKey?: string; creditCost?: number } = {}) =>
+    authReq<PlatformModelAdmin>('POST', `/api/admin/plugins/${encodeURIComponent(id)}/create-model`, body),
+  deletePlugin: (id: string) => authReq<void>('DELETE', `/api/admin/plugins/${encodeURIComponent(id)}`),
   skills: () => authReq<{ skills: SkillMeta[] }>('GET', '/api/admin/skills'),
   importSkill: (content: string, kind?: SkillKind) => authReq<SkillMeta>('POST', '/api/admin/skills', { content, kind }),
   importSkillUrl: (url: string, kind?: SkillKind) => authReq<SkillMeta>('POST', '/api/admin/skills/import-url', { url, kind }),

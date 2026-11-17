@@ -25,7 +25,7 @@ description: 用海柱无限画布（Haizhu Infinity Canvas）制作图片、视
 
 ## 常用做法
 
-- **素材包复用**：用 \`asset_packs\`（\`action: "list" | "get" | "install" | "import_file"\`）查看内置或用户导入的 \`.hzpack\` 素材包，一键把角色/场景主体、参考素材与提示词模板载入当前画布。
+- **素材包与插件复用**：用 \`asset_packs\`（\`action: "list" | "get" | "install" | "import_file"\`）查看内置或用户导入的 \`.hzpack\` 素材包，一键把角色/场景主体、参考素材与提示词模板载入当前画布；用 \`plugins\`（\`action: "list" | "get" | "import_file" | "create_profile"\`）查看内置与第三方协议插件 / ComfyUI 工作流插件，并一键创建模型档案。
 - **角色工坊与一致复用**：用 \`character_studio\` 导入 CCv1/v2/v3 JSON、SillyTavern PNG、Markdown / TXT 角色卡或直接写设定，生成角色档案、1×3 全身三视图、2×3 面部表情、情绪演绎或单视角图；传 \`subject_node_id\` 可在不改变 \`@角色名\` 的前提下扩充已有角色。没有参考图时会先建身份锚点节点，锚点跑完自动写入主体。三视图或表情宫格出完后，用 \`split_character_grid\` 在本机免费切成单张正 / 侧 / 背或单张表情节点，并自动补入 \`@角色名\` 参考图供分镜与视频复用。
 - **改编小说 / 短剧**：用户用 shuohao-skills 做好了 outline / cast / art / script / storyboard JSON 时，用 \`import_drama\`（传内容或本机绝对路径）一次导入：主体、每段一个分组、分镜图、段视频、导出时间线。
 - **复刻参考视频**：上传视频后 \`split_shots\`，本机拆成每个镜头的关键帧、片段和原音轨（不花钱）；关键帧可作首帧或参考图，再按镜头写新提示词。
@@ -44,4 +44,4 @@ description: 用海柱无限画布（Haizhu Infinity Canvas）制作图片、视
 `
 
 /** every MCP tool the skill mentions, for the test that keeps the two in step */
-export const AGENT_SKILL_TOOLS = ['list_projects', 'create_project', 'get_canvas', 'list_models', 'list_node_types', 'prompt_guide', 'add_nodes', 'update_node', 'group_nodes', 'asset_packs', 'character_studio', 'split_character_grid', 'estimate', 'run', 'wait_for_run', 'get_results', 'view_asset', 'pick_result', 'tag_results', 'import_drama', 'split_shots', 'upload_asset', 'remove', 'list_versions', 'restore_version']
+export const AGENT_SKILL_TOOLS = ['list_projects', 'create_project', 'get_canvas', 'list_models', 'list_node_types', 'prompt_guide', 'add_nodes', 'update_node', 'group_nodes', 'asset_packs', 'plugins', 'character_studio', 'split_character_grid', 'estimate', 'run', 'wait_for_run', 'get_results', 'view_asset', 'pick_result', 'tag_results', 'import_drama', 'split_shots', 'upload_asset', 'remove', 'list_versions', 'restore_version']

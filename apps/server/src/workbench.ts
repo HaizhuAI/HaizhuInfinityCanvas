@@ -20,6 +20,7 @@ import { handlerFor, NodeError, type HandlerCtx } from './handlers'
 import { ProviderError } from './providers'
 import { SecretError } from './secrets'
 import type { SkillStore } from './skills'
+import type { PluginStore } from './plugins'
 import { hubFor } from './agent'
 
 export interface WorkbenchWorkspace {
@@ -27,6 +28,7 @@ export interface WorkbenchWorkspace {
   assets: AssetStore
   skills: SkillStore
   packs: PackStore
+  plugins?: PluginStore
 }
 
 export interface WorkbenchRoutesOptions {
@@ -97,7 +99,7 @@ export function installWorkbenchRoutes(app: FastifyInstance, opts: WorkbenchRout
       count,
       ...(kind === 'video' && typeof rawParams.duration === 'number' && Number.isFinite(rawParams.duration) ? { duration: Math.max(1, Math.min(60, Math.round(rawParams.duration))) } : {}),
       ...(kind === 'video' && typeof rawParams.resolution === 'string' && rawParams.resolution ? { resolution: rawParams.resolution.slice(0, 16) } : {}),
-      ...(kind === 'video' && typeof rawParams.generate_audio === 'boolean' ? { generate_audio: rawParams.generate_audio } : {}),
+      ...(kind === 'video' && (typeof rawParams.audio === 'boolean' || typeof rawParams.generate_audio === 'boolean') ? { audio: typeof rawParams.audio === 'boolean' ? rawParams.audio : rawParams.generate_audio } : {}),
       ...(negativePrompt ? { negative: negativePrompt } : {}),
     }
 
@@ -249,6 +251,7 @@ export function installWorkbenchRoutes(app: FastifyInstance, opts: WorkbenchRout
             signal: ctrl.signal,
             chatAdapter: opts.chatAdapter,
             skills: w.skills,
+            plugins: w.plugins,
             graph: synthGraph,
             job: {
               store: w.store,

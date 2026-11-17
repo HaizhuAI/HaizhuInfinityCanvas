@@ -69,6 +69,12 @@
 | HBAI-Ltd/Toonflow-app | MIT（当前版本） | rc.20：「逐帧拉片」把关键帧、片段与原音轨落到画布（本项目用自己的 FFmpeg 镜头检测重新实现，见 `apps/server/src/shots.ts`）、宫格切分、按模型变化的视频时长 / 分辨率 / 生成音频、为外部 Agent 导出 Skill；调研见 [docs/00-research/06-toonflow.md](./docs/00-research/06-toonflow.md) |
 | glanderness/BeefTV | BeefTV Source Available License 1.0（早期部分为 MIT） | rc.21：画布版本记录（定时自动快照、恢复前备份、只读预览、下载）、多选对齐 / 等距工具条、选择 / 抓手工具切换、点阵 / 线 / 空白网格、只整理所选、视频悬停预览（350 毫秒、静音、前 3 秒、同时只播一个）。rc.23（2026-11-16 在本机从源码构建并实际运行对比后）：拖入文档成节点、批量下载所选结果、拉开重叠、滚轮操作、互换首尾帧、生成前显示费用、外部 Agent 改动记录与撤销、诊断包。**未复制任何代码、样式或素材**（rc.21 只读源码，rc.23 实际运行）；调研见 [docs/00-research/07-beeftv.md](./docs/00-research/07-beeftv.md) |
 | TG8848/Tapnow-Studio | **GPL-3.0** | 仅功能灵感（视频拆解、分镜表）；**未复制任何代码** |
+| LZ1226-OSS/infinite | 未附标准开源许可 | rc.28：仅对标漫剧十类节点与智谱 Flash 起步交互思路；**未复制任何代码、样式或文本**（见 `docs/00-research/09-six-oss-canvases-and-plugins.md`） |
+| zhongerxin/cowart | MIT | rc.28：借鉴 Agent Plugins v1.0.0（`plugin.json` / `.codex-plugin/plugin.json` / `.mcp.json`）标准插件包导出思路与「标注改图」交互流程；**未复制代码** |
+| raph651/open-source-canvas | MIT | rc.28：借鉴 ComfyUI API（`/system_stats`、`/object_info`、`/upload/image`、`/prompt`、`/queue`、`/history`、`/interrupt`）节点画布接入、排队位次显示与单任务取消交互；**未复制代码** |
+| WaterDJiang/wtt-dsh-plugin | MIT | rc.28：借鉴本机已安装 Skill 目录自动发现（`~/.claude/skills`、`~/.codex/skills`、`~/.agents/skills`）与 `github:owner/repo#path:/subdir` 安装定位串格式；**未复制代码** |
+| zaylora/video-canvas | MIT | rc.28：借鉴模型供应商协议插件化、四段式带货短视频分镜方法及容错式第三方 Skill 包解析（YAML 冒号修复、多 Skill 压缩包、同级参考文档收录）思路；本项目采用纯声明式 JSON 模板与洁净室代码独立实现，**未复制代码或文案** |
+| shijue-aid/aid-studio | MIT | rc.28：借鉴 `aid-skill.json` 清单兼容、影视连贯性审校及 Vidu / Gemini 原生图像 / Veo / WaveSpeed 等渠道覆盖思路；**未复制代码** |
 | LibTV / TapNow / 即梦 / 可灵 / Krea / Flora / Weavy（商业产品） | — | 仅公开的产品交互思路 |
 
 ## MIT（Toonflow）

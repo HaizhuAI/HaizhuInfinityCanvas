@@ -541,7 +541,67 @@ export async function elevenlabsSpeech(profile: ModelProfile, apiKey: string | u
 
 /* ------------------------------------------------------------------ registry */
 
-export const NATIVE_PROVIDERS: Record<string, AsyncProvider> = { ark, dashscope, kling, minimax, runway, zhipu, siliconflow }
+/* ------------------------------------------------------------------ WaveSpeed AI (unified image & video) */
+
+export const WAVESPEED_DEFAULT = 'https://api.wavespeed.ai/api/v3'
+const WAVESPEED_IMG_SIZE: Record<string, string> = { '1:1': '1024*1024', '16:9': '1280*720', '9:16': '720*1280', '4:3': '1152*864', '3:4': '864*1152', '21:9': '1344*576' }
+
+/** POST /{model} → GET /predictions/{id}/result */
+export const wavespeed: AsyncProvider = {
+  input(profile, r) {
+    if (r.want === 'audio') throw new ProviderError('WaveSpeed 适配器目前用于图片与视频生成')
+    const d = providerDefaults(profile.defaults)
+    const refs = allRefs(r, 4)
+    const primary = r.first ?? refs[0]
+    const built = clean({
+      prompt: r.prompt,
+      negative_prompt: r.negative || undefined,
+      aspect_ratio: r.aspect,
+      size: r.want === 'image' && r.aspect ? WAVESPEED_IMG_SIZE[r.aspect] : undefined,
+      duration: r.want === 'video' ? r.duration : undefined,
+      resolution: r.want === 'video' ? r.resolution : undefined,
+      image: primary,
+      last_image: r.last,
+      images: refs.length > 1 ? refs : undefined,
+      enable_base64_output: false,
+      enable_sync_mode: false,
+    })
+    const modelPath = profile.model.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/')
+    return { path: `/${modelPath}`, body: deepMerge(d, built, r.extra) }
+  },
+  async submit(profile, apiKey, input, signal) {
+    needKey(apiKey, 'WaveSpeed ')
+    const b = root(profile, WAVESPEED_DEFAULT)
+    const n = asNative(input)
+    const r = await call(b + n.path, { method: 'POST', apiKey, headers: { ...JSON_TYPE, ...bearer(apiKey) }, body: JSON.stringify(n.body) }, signal, 'paid')
+    const data = r.json?.data ?? r.json
+    const id = data?.id
+    if (!ok(r.status) || !id) fail(r.status, r.text)
+    const pollUrl = typeof data?.urls?.get === 'string' && data.urls.get.startsWith(b)
+      ? data.urls.get
+      : `${b}/predictions/${encodeURIComponent(String(id))}/result`
+    return { remoteId: String(id), pollUrl }
+  },
+  async poll(profile, apiKey, job, signal): Promise<PollResult> {
+    const b = root(profile, WAVESPEED_DEFAULT)
+    const url = job.pollUrl ?? `${b}/predictions/${encodeURIComponent(job.remoteId)}/result`
+    const r = await call(url, { apiKey, headers: bearer(apiKey) }, signal, 'idempotent')
+    if (!ok(r.status)) fail(r.status, r.text)
+    const d = r.json?.data ?? r.json ?? {}
+    const st = String(d.status ?? '').toLowerCase()
+    if (st === 'completed' || st === 'succeeded') {
+      const outs = Array.isArray(d.outputs) ? d.outputs : []
+      return { state: 'succeeded', output: urls(outs) }
+    }
+    if (st === 'failed' || st === 'canceled' || st === 'cancelled') {
+      return { state: 'failed', error: String(d.error || r.json?.message || 'failed') }
+    }
+    return { state: st === 'created' ? 'queued' : 'running' }
+  },
+  async cancel() { /* no cancel endpoint */ },
+}
+
+export const NATIVE_PROVIDERS: Record<string, AsyncProvider> = { ark, dashscope, kling, minimax, runway, zhipu, siliconflow, wavespeed }
 
 export type SpeechFn = (profile: ModelProfile, apiKey: string | undefined, req: { input: string; voice?: string; speed?: number; signal: AbortSignal }) => Promise<{ bytes: Buffer; mime: string }>
 /** speech APIs that answer with the audio straight away */
