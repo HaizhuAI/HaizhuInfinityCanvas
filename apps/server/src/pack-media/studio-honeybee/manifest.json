@@ -1,0 +1,91 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-honeybee",
+  "name": "蜂蜜从哪里来",
+  "description": "访花 → 蜂巢环节留白 → 成品说明。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "官网与科普",
+    "Honeybee",
+    "Honey pot",
+    "视觉设计",
+    "花园蜜蜂",
+    "授粉故事板",
+    "蜂蜜陶罐"
+  ],
+  "license": "MIT（透明素材）；海柱原创编排",
+  "attribution": "透明素材：Microsoft / Fluent UI Emoji，MIT。\nHoneybee — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Honeybee/3D/honeybee_3d.png\nHoney pot — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Honey%20pot/3D/honey_pot_3d.png\n布景、合成与设定：Haizhu Studio 原创。\n\nMIT License\n\n    Copyright (c) Microsoft Corporation.\n\n    Permission is hereby granted, free of charge, to any person obtaining a copy\n    of this software and associated documentation files (the \"Software\"), to deal\n    in the Software without restriction, including without limitation the rights\n    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n    copies of the Software, and to permit persons to whom the Software is\n    furnished to do so, subject to the following conditions:\n\n    The above copyright notice and this permission notice shall be included in all\n    copies or substantial portions of the Software.\n\n    THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n    SOFTWARE",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "花园蜜蜂",
+      "kind": "character",
+      "description": "条纹身体、透明翅膀，飞行方向与头部朝向一致。",
+      "files": [
+        "files/lead.png"
+      ]
+    },
+    {
+      "id": "set",
+      "name": "授粉故事板",
+      "kind": "scene",
+      "description": "浅黄绿色自然教育背景，用前后顺序表示花园与成品。",
+      "files": [
+        "files/stage.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "蜂蜜陶罐",
+      "kind": "product",
+      "description": "罐口有金色蜂蜜，罐身明暗分区简洁。",
+      "files": [
+        "files/prop.png"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "stage",
+      "name": "双主体构图样张",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/stage.webp"
+    },
+    {
+      "id": "lead",
+      "name": "花园蜜蜂 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/lead.png"
+    },
+    {
+      "id": "prop",
+      "name": "蜂蜜陶罐 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/prop.png"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 蜂蜜从哪里来",
+      "target": "image",
+      "text": "让 @花园蜜蜂  与 @蜂蜜陶罐  分居 @授粉故事板  两侧，中央留出花朵和蜂巢的过渡步骤，避免暗示蜜蜂直接将花蜜装罐。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 蜂蜜从哪里来",
+      "target": "video",
+      "text": "@花园蜜蜂  掠过花朵在前景停住，镜头稍后切到 @蜂蜜陶罐  的罐沿高光；明确是两个制作阶段。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 蜂蜜从哪里来",
+      "target": "general",
+      "text": "围绕 @花园蜜蜂 、@蜂蜜陶罐  与 @授粉故事板  设计三个连续镜头：访花；蜂巢环节留白；成品说明。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

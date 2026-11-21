@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { buildApp } from './app'
 import { AssetStore } from './assets'
 import { PackStore } from './assetPacks'
+import { readZip, zipBuffer } from './zip'
 import { Store } from './db'
 import { Engine } from './engine'
 import { SecretBox } from './secrets'
@@ -63,6 +64,57 @@ afterEach(async () => {
 })
 
 describe('Asset Packs (.hzpack) & Standalone Creation Workbench', () => {
+  it('serves every production pack reference offline and contains its unique in-pack subjects', async () => {
+    const all = packs.list().filter(p => p.source === 'builtin')
+    expect(all).toHaveLength(38)
+    const sets = all.filter(p => p.id.startsWith('studio-'))
+    expect(sets).toHaveLength(36)
+    expect(new Set(sets.map(p => p.tags[0])).size).toBe(6)
+    const names = new Set<string>()
+    for (const p of sets) {
+      expect(p.counts).toEqual({ subjects: 3, assets: 3, prompts: 3 })
+      const detail = packs.get(p.id)!
+      expect(detail.coverFile).toBe(detail.assets[0]!.file)
+      expect(detail.attribution).toMatch(/https:\/\//)
+      const files = new Set(detail.assets.map(a => a.file))
+      for (const sub of detail.subjects) {
+        expect(names.has(sub.name), sub.name).toBe(false)
+        names.add(sub.name)
+        for (const f of sub.files) expect(files.has(f.file)).toBe(true)
+      }
+      for (const pr of detail.prompts) for (const [, handle] of pr.text.matchAll(/@([^\s，、。]+)/gu)) {
+        expect(detail.subjects.some(s => s.name === handle), handle).toBe(true)
+      }
+      for (const a of detail.assets) {
+        const r = await app.inject({ url: '/api/packs/' + p.id + '/' + a.file })
+        expect(r.statusCode).toBe(200)
+        expect(r.headers['content-type']).toContain(a.mime)
+        expect(r.rawPayload.subarray(a.mime === 'image/png' ? 1 : 8, a.mime === 'image/png' ? 4 : 12).toString('ascii')).toBe(a.mime === 'image/png' ? 'PNG' : 'WEBP')
+      }
+    }
+  })
+
+  it('preserves media and licensing when exporting a pack and correctly references a second installation', () => {
+    const id = 'studio-otter-mail'
+    const entries = readZip(packs.exportInstalledPack(id)!.zip)
+    expect(entries).toHaveLength(4)
+    const entry = entries.find(e => e.name === 'manifest.json')!
+    const manifest = JSON.parse(entry.data.toString())
+    expect(manifest.attribution).toContain('Copyright (c) Microsoft Corporation')
+    // Import as a user variant. Built-in IDs intentionally cannot be overwritten.
+    entry.data = Buffer.from(JSON.stringify({ ...manifest, id: 'my-river-post' }))
+    const imported = packs.importBuffer(zipBuffer(entries))
+    expect(imported.attribution).toBe(manifest.attribution)
+    for (const f of imported.assets) expect(packs.readFile(imported.id, f.file)?.data).toEqual(packs.readFile(id, f.file)?.data)
+    const projectId = store.createProject('重复载入').id
+    const first = packs.installToWorkspace(id, store, assets, { projectId })
+    const second = packs.installToWorkspace(id, store, assets, { projectId })
+    expect(first.installedAssets).toHaveLength(3)
+    expect(second.addedNodeIds).toHaveLength(3)
+    expect(store.listPrompts().some(p => p.text.includes('@水獭邮差_2'))).toBe(true)
+    const real = packs.installToWorkspace('studio-dresden-station-night', store, assets, { projectId })
+    expect(real.addedNodeIds).toHaveLength(4) // the unbound shot board and three subjects
+  })
   it('lists starter packs, installs a subject onto canvas, exports a .hzpack zip and re-imports it', async () => {
     const listRes = await app.inject({ method: 'GET', url: '/api/packs' })
     expect(listRes.statusCode).toBe(200)

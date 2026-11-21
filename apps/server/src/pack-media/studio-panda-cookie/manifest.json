@@ -1,0 +1,91 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-panda-cookie",
+  "name": "熊猫饼干值班室",
+  "description": "等待 → 饼干入画 → 表情收束。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "萌宠动画",
+    "Panda",
+    "Cookie",
+    "角色锚点",
+    "点心熊猫",
+    "点心值班室",
+    "圆粒曲奇"
+  ],
+  "license": "MIT（透明素材）；海柱原创编排",
+  "attribution": "透明素材：Microsoft / Fluent UI Emoji，MIT。\nPanda — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Panda/3D/panda_3d.png\nCookie — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Cookie/3D/cookie_3d.png\n布景、合成与设定：Haizhu Studio 原创。\n\nMIT License\n\n    Copyright (c) Microsoft Corporation.\n\n    Permission is hereby granted, free of charge, to any person obtaining a copy\n    of this software and associated documentation files (the \"Software\"), to deal\n    in the Software without restriction, including without limitation the rights\n    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n    copies of the Software, and to permit persons to whom the Software is\n    furnished to do so, subject to the following conditions:\n\n    The above copyright notice and this permission notice shall be included in all\n    copies or substantial portions of the Software.\n\n    THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n    SOFTWARE",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "点心熊猫",
+      "kind": "character",
+      "description": "圆脸熊猫，黑色耳朵和眼斑位置固定，以近景反应为主。",
+      "files": [
+        "files/lead.png"
+      ]
+    },
+    {
+      "id": "set",
+      "name": "点心值班室",
+      "kind": "scene",
+      "description": "奶油色料理台与淡绿背景，台沿只遮挡角色下半身。",
+      "files": [
+        "files/stage.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "圆粒曲奇",
+      "kind": "product",
+      "description": "圆形饼干，表面巧克力粒位置作为连续性参照。",
+      "files": [
+        "files/prop.png"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "stage",
+      "name": "双主体构图样张",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/stage.webp"
+    },
+    {
+      "id": "lead",
+      "name": "点心熊猫 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/lead.png"
+    },
+    {
+      "id": "prop",
+      "name": "圆粒曲奇 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/prop.png"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 熊猫饼干值班室",
+      "target": "image",
+      "text": "让 @点心熊猫  在 @点心值班室  探头看 @圆粒曲奇 ，饼干放在台边可够到的位置，单一柔光。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 熊猫饼干值班室",
+      "target": "video",
+      "text": "@圆粒曲奇  从右侧缓缓滑近，@点心熊猫  先低头再露出笑意；不要在饼干静止前让角色咬下。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 熊猫饼干值班室",
+      "target": "general",
+      "text": "围绕 @点心熊猫 、@圆粒曲奇  与 @点心值班室  设计三个连续镜头：等待；饼干入画；表情收束。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

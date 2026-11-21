@@ -4,6 +4,10 @@ Release notes in English. The Chinese notes are in [CHANGELOG.md](./CHANGELOG.md
 
 From 1.0.0-rc.9 on, every entry is a full translation of the Chinese one. Earlier versions are summarised under [Earlier versions](#earlier-versions-summary).
 
+## [1.0.0-rc.33] — 2026-11-21
+
+Adds 36 media-backed production packs (38 built-ins in total). Includes 108 locally bundled images, subjects and production prompts across six themes. Browse by theme or subject, use individual media, or insert a whole pack. Workbenches can select any pack.
+
 ## [1.0.0-rc.32] — 2026-11-21
 
 Adds 95 source-attributed cards across thirteen creator posts (263 total): 47 MIT-licensed upstream prompts with preserved originals and 48 editorial adaptations. Search by author, inspect the sources, load the original, or create a text-model node for a landing-page brief.

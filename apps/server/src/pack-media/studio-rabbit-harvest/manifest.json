@@ -1,0 +1,91 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-rabbit-harvest",
+  "name": "小兔菜圃收成",
+  "description": "发现收成 → 胡萝卜滚动 → 耳朵停住。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "萌宠动画",
+    "Rabbit",
+    "Carrot",
+    "角色锚点",
+    "菜圃兔",
+    "菜圃称重台",
+    "带叶胡萝卜"
+  ],
+  "license": "MIT（透明素材）；海柱原创编排",
+  "attribution": "透明素材：Microsoft / Fluent UI Emoji，MIT。\nRabbit — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Rabbit/3D/rabbit_3d.png\nCarrot — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Carrot/3D/carrot_3d.png\n布景、合成与设定：Haizhu Studio 原创。\n\nMIT License\n\n    Copyright (c) Microsoft Corporation.\n\n    Permission is hereby granted, free of charge, to any person obtaining a copy\n    of this software and associated documentation files (the \"Software\"), to deal\n    in the Software without restriction, including without limitation the rights\n    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n    copies of the Software, and to permit persons to whom the Software is\n    furnished to do so, subject to the following conditions:\n\n    The above copyright notice and this permission notice shall be included in all\n    copies or substantial portions of the Software.\n\n    THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n    SOFTWARE",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "菜圃兔",
+      "kind": "character",
+      "description": "长耳兔，蹲坐姿态，耳朵朝向作为情绪提示。",
+      "files": [
+        "files/lead.png"
+      ]
+    },
+    {
+      "id": "set",
+      "name": "菜圃称重台",
+      "kind": "scene",
+      "description": "浅绿色田园布景，低矮木台便于短肢角色操作。",
+      "files": [
+        "files/stage.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "带叶胡萝卜",
+      "kind": "product",
+      "description": "橙色根部、簇状绿叶，叶与根的连接点固定。",
+      "files": [
+        "files/prop.png"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "stage",
+      "name": "双主体构图样张",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/stage.webp"
+    },
+    {
+      "id": "lead",
+      "name": "菜圃兔 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/lead.png"
+    },
+    {
+      "id": "prop",
+      "name": "带叶胡萝卜 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/prop.png"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 小兔菜圃收成",
+      "target": "image",
+      "text": "@菜圃兔  坐在 @菜圃称重台  台边看着 @带叶胡萝卜 ，保持兔耳轮廓和绿叶投影。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 小兔菜圃收成",
+      "target": "video",
+      "text": "@菜圃兔  轻滚 @带叶胡萝卜  使它横躺在台面，耳朵从向前倾变为放松，不改变腿的长度。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 小兔菜圃收成",
+      "target": "general",
+      "text": "围绕 @菜圃兔 、@带叶胡萝卜  与 @菜圃称重台  设计三个连续镜头：发现收成；胡萝卜滚动；耳朵停住。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

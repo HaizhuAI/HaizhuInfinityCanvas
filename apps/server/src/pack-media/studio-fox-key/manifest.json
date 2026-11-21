@@ -1,0 +1,91 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-fox-key",
+  "name": "狐狸钥匙铺",
+  "description": "展示钥匙 → 转移焦点 → 狐狸确认主人。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "萌宠动画",
+    "Fox",
+    "Key",
+    "角色锚点",
+    "钥匙铺狐狸",
+    "微缩钥匙铺",
+    "黄铜齿钥匙"
+  ],
+  "license": "MIT（透明素材）；海柱原创编排",
+  "attribution": "透明素材：Microsoft / Fluent UI Emoji，MIT。\nFox — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Fox/3D/fox_3d.png\nKey — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Key/3D/key_3d.png\n布景、合成与设定：Haizhu Studio 原创。\n\nMIT License\n\n    Copyright (c) Microsoft Corporation.\n\n    Permission is hereby granted, free of charge, to any person obtaining a copy\n    of this software and associated documentation files (the \"Software\"), to deal\n    in the Software without restriction, including without limitation the rights\n    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n    copies of the Software, and to permit persons to whom the Software is\n    furnished to do so, subject to the following conditions:\n\n    The above copyright notice and this permission notice shall be included in all\n    copies or substantial portions of the Software.\n\n    THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n    SOFTWARE",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "钥匙铺狐狸",
+      "kind": "character",
+      "description": "尖耳、浅色脸颊的狐狸，以头部轮廓和眼神作为识别点。",
+      "files": [
+        "files/lead.png"
+      ]
+    },
+    {
+      "id": "set",
+      "name": "微缩钥匙铺",
+      "kind": "scene",
+      "description": "棕红小柜台、深蓝背景和一个居中的托盘。",
+      "files": [
+        "files/stage.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "黄铜齿钥匙",
+      "kind": "product",
+      "description": "单片金色钥匙，环孔与齿形始终清楚。",
+      "files": [
+        "files/prop.png"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "stage",
+      "name": "双主体构图样张",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/stage.webp"
+    },
+    {
+      "id": "lead",
+      "name": "钥匙铺狐狸 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/lead.png"
+    },
+    {
+      "id": "prop",
+      "name": "黄铜齿钥匙 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/prop.png"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 狐狸钥匙铺",
+      "target": "image",
+      "text": "@钥匙铺狐狸  从 @微缩钥匙铺  的柜台后探头，@黄铜齿钥匙  平放在近处，金属亮边与狐脸浅色块分开。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 狐狸钥匙铺",
+      "target": "video",
+      "text": "镜头从 @黄铜齿钥匙  的齿尖拉焦到 @钥匙铺狐狸  的眼睛，狐狸耳朵轻动后停住，钥匙全程贴在台面。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 狐狸钥匙铺",
+      "target": "general",
+      "text": "围绕 @钥匙铺狐狸 、@黄铜齿钥匙  与 @微缩钥匙铺  设计三个连续镜头：展示钥匙；转移焦点；狐狸确认主人。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

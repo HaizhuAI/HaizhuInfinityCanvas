@@ -1,0 +1,88 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-parking-garage",
+  "name": "地下车库的回声",
+  "description": "顶灯界定行进方向 → 票面进入亮区 → 人物回头。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "电影写实",
+    "地下空间",
+    "悬疑",
+    "冷光",
+    "停车场值班员",
+    "地下停车层",
+    "黄色车位票"
+  ],
+  "license": "CC0-1.0（实景源）；海柱原创编排",
+  "attribution": "实景源：Parking Garage — Greg Zaal、Rico Cilliers / Poly Haven（CC0 1.0）。\nhttps://polyhaven.com/a/parking_garage\nhttps://polyhaven.com/license\n从 2K HDR 原件投影并调整明暗；两张照片来自同一拍摄点，水平角 180° / 80°。原件 MD5：f05b52b0561f72c1d1efd4b1558a77df。\n场景设定、文字和镜头板编排：Haizhu Studio 原创。场景中的人物与故事道具为创作设定。",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "停车场值班员",
+      "kind": "character",
+      "description": "反光条背心搭配藏蓝夹克，手腕带一串独立钥匙。",
+      "files": []
+    },
+    {
+      "id": "set",
+      "name": "地下停车层",
+      "kind": "scene",
+      "description": "以车库的梁柱间距、车道与顶灯为固定参照；地面有轻微反光。",
+      "files": [
+        "files/location.webp",
+        "files/angle.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "黄色车位票",
+      "kind": "product",
+      "description": "一角卷起的热敏纸票，中部有折印，无可辨车牌号码。",
+      "files": []
+    }
+  ],
+  "assets": [
+    {
+      "id": "location",
+      "name": "环境主视图",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/location.webp"
+    },
+    {
+      "id": "angle",
+      "name": "同机位转向参考",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/angle.webp"
+    },
+    {
+      "id": "beats",
+      "name": "三镜取景板",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/beats.webp"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 地下车库的回声",
+      "target": "image",
+      "text": "从 @地下停车层  的立柱后观察 @停车场值班员  检查 @黄色车位票 ，长方形顶灯在地面排成间断亮区，脸部保持可见。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 地下车库的回声",
+      "target": "video",
+      "text": "@停车场值班员  跨出阴影停在第二条灯带下，用拇指展平 @黄色车位票 ，听见回声后回头，镜头保持原轴线。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 地下车库的回声",
+      "target": "general",
+      "text": "围绕 @停车场值班员 、@黄色车位票  与 @地下停车层  设计三个连续镜头：顶灯界定行进方向；票面进入亮区；人物回头。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

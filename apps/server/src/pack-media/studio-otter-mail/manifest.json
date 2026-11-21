@@ -1,0 +1,91 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-otter-mail",
+  "name": "水獭邮局开门",
+  "description": "开窗 → 推信 → 收信者在画外回应。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "萌宠动画",
+    "Otter",
+    "Envelope",
+    "角色锚点",
+    "水獭邮差",
+    "河岸邮局",
+    "蓝边来信"
+  ],
+  "license": "MIT（透明素材）；海柱原创编排",
+  "attribution": "透明素材：Microsoft / Fluent UI Emoji，MIT。\nOtter — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Otter/3D/otter_3d.png\nEnvelope — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Envelope/3D/envelope_3d.png\n布景、合成与设定：Haizhu Studio 原创。\n\nMIT License\n\n    Copyright (c) Microsoft Corporation.\n\n    Permission is hereby granted, free of charge, to any person obtaining a copy\n    of this software and associated documentation files (the \"Software\"), to deal\n    in the Software without restriction, including without limitation the rights\n    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n    copies of the Software, and to permit persons to whom the Software is\n    furnished to do so, subject to the following conditions:\n\n    The above copyright notice and this permission notice shall be included in all\n    copies or substantial portions of the Software.\n\n    THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n    SOFTWARE",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "水獭邮差",
+      "kind": "character",
+      "description": "棕色水獭，腹部颜色较浅，保持圆润吻部和短肢比例。",
+      "files": [
+        "files/lead.png"
+      ]
+    },
+    {
+      "id": "set",
+      "name": "河岸邮局",
+      "kind": "scene",
+      "description": "早晨窗光下的微缩投递台，信筐离角色只有半臂距离。",
+      "files": [
+        "files/stage.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "蓝边来信",
+      "kind": "product",
+      "description": "封口折线完整的信封，改编时以纸边和尖角作为识别点。",
+      "files": [
+        "files/prop.png"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "stage",
+      "name": "双主体构图样张",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/stage.webp"
+    },
+    {
+      "id": "lead",
+      "name": "水獭邮差 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/lead.png"
+    },
+    {
+      "id": "prop",
+      "name": "蓝边来信 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/prop.png"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 水獭邮局开门",
+      "target": "image",
+      "text": "在 @河岸邮局  让 @水獭邮差  靠近 @蓝边来信 ，信封靠台面支撑，前爪不必高举。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 水獭邮局开门",
+      "target": "video",
+      "text": "@水獭邮差  用两爪把 @蓝边来信  往前推，信封停住后点一次头，镜头缓慢贴近。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 水獭邮局开门",
+      "target": "general",
+      "text": "围绕 @水獭邮差 、@蓝边来信  与 @河岸邮局  设计三个连续镜头：开窗；推信；收信者在画外回应。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

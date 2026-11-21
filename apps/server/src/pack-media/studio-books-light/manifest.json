@@ -1,0 +1,91 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-books-light",
+  "name": "阅读产品发布页",
+  "description": "读者问题 → 阅读场景 → 灵感出现。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "官网与科普",
+    "Books",
+    "Light bulb",
+    "视觉设计",
+    "彩色书册",
+    "阅读工具展板",
+    "灵感灯泡"
+  ],
+  "license": "MIT（透明素材）；海柱原创编排",
+  "attribution": "透明素材：Microsoft / Fluent UI Emoji，MIT。\nBooks — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Books/3D/books_3d.png\nLight bulb — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Light%20bulb/3D/light_bulb_3d.png\n布景、合成与设定：Haizhu Studio 原创。\n\nMIT License\n\n    Copyright (c) Microsoft Corporation.\n\n    Permission is hereby granted, free of charge, to any person obtaining a copy\n    of this software and associated documentation files (the \"Software\"), to deal\n    in the Software without restriction, including without limitation the rights\n    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n    copies of the Software, and to permit persons to whom the Software is\n    furnished to do so, subject to the following conditions:\n\n    The above copyright notice and this permission notice shall be included in all\n    copies or substantial portions of the Software.\n\n    THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n    SOFTWARE",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "彩色书册",
+      "kind": "product",
+      "description": "三本书叠放，各自书脊和封面保留清楚色块。",
+      "files": [
+        "files/lead.png"
+      ]
+    },
+    {
+      "id": "set",
+      "name": "阅读工具展板",
+      "kind": "scene",
+      "description": "温暖纸色与蓝黑文字区，桌面和手机裁切都能留住主体。",
+      "files": [
+        "files/stage.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "灵感灯泡",
+      "kind": "product",
+      "description": "玻璃泡壳与金属底座分明，亮起时高光不吞掉轮廓。",
+      "files": [
+        "files/prop.png"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "stage",
+      "name": "双主体构图样张",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/stage.webp"
+    },
+    {
+      "id": "lead",
+      "name": "彩色书册 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/lead.png"
+    },
+    {
+      "id": "prop",
+      "name": "灵感灯泡 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/prop.png"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 阅读产品发布页",
+      "target": "image",
+      "text": "@彩色书册  放在 @阅读工具展板  的下半部，@灵感灯泡  出现在书页上方，用干净留白说明阅读与灵感的关系。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 阅读产品发布页",
+      "target": "video",
+      "text": "镜头从 @彩色书册  的书脊沿对角线移向 @灵感灯泡 ，灯泡只渐亮一次，画面稳定后留给功能标题。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 阅读产品发布页",
+      "target": "general",
+      "text": "围绕 @彩色书册 、@灵感灯泡  与 @阅读工具展板  设计三个连续镜头：读者问题；阅读场景；灵感出现。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

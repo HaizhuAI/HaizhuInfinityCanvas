@@ -1,0 +1,91 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-camera-film",
+  "name": "相机胶片故事",
+  "description": "过去的画格 → 机身显露 → 镜头定格。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "产品广告",
+    "Camera",
+    "Film frames",
+    "视觉设计",
+    "旅行相机",
+    "相机展柜",
+    "胶片画格"
+  ],
+  "license": "MIT（透明素材）；海柱原创编排",
+  "attribution": "透明素材：Microsoft / Fluent UI Emoji，MIT。\nCamera — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Camera/3D/camera_3d.png\nFilm frames — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Film%20frames/3D/film_frames_3d.png\n布景、合成与设定：Haizhu Studio 原创。\n\nMIT License\n\n    Copyright (c) Microsoft Corporation.\n\n    Permission is hereby granted, free of charge, to any person obtaining a copy\n    of this software and associated documentation files (the \"Software\"), to deal\n    in the Software without restriction, including without limitation the rights\n    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n    copies of the Software, and to permit persons to whom the Software is\n    furnished to do so, subject to the following conditions:\n\n    The above copyright notice and this permission notice shall be included in all\n    copies or substantial portions of the Software.\n\n    THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n    SOFTWARE",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "旅行相机",
+      "kind": "product",
+      "description": "镜头环与机身轮廓分明，控制拨盘在固定一侧。",
+      "files": [
+        "files/lead.png"
+      ]
+    },
+    {
+      "id": "set",
+      "name": "相机展柜",
+      "kind": "scene",
+      "description": "暖灰背景与低台，台面反射克制，左侧留产品规格栏。",
+      "files": [
+        "files/stage.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "胶片画格",
+      "kind": "product",
+      "description": "带齿孔边缘的连续胶片，透光区域保持整齐。",
+      "files": [
+        "files/prop.png"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "stage",
+      "name": "双主体构图样张",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/stage.webp"
+    },
+    {
+      "id": "lead",
+      "name": "旅行相机 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/lead.png"
+    },
+    {
+      "id": "prop",
+      "name": "胶片画格 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/prop.png"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 相机胶片故事",
+      "target": "image",
+      "text": "@旅行相机  在 @相机展柜  偏右，@胶片画格  沿台沿横排，镜头玻璃有窄小高光。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 相机胶片故事",
+      "target": "video",
+      "text": "从 @胶片画格  的齿孔向前横移至 @旅行相机  的镜头环，停住时一次短促高光扫过玻璃。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 相机胶片故事",
+      "target": "general",
+      "text": "围绕 @旅行相机 、@胶片画格  与 @相机展柜  设计三个连续镜头：过去的画格；机身显露；镜头定格。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

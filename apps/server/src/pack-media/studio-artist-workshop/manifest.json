@@ -1,0 +1,88 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-artist-workshop",
+  "name": "修复师的工作台",
+  "description": "画室全貌 → 滚轮沿纸纹前进 → 压平的纸角回到焦点。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "电影写实",
+    "手艺",
+    "室内",
+    "微距",
+    "版画修复师",
+    "画室工作角",
+    "铜制压纸轮"
+  ],
+  "license": "CC0-1.0（实景源）；海柱原创编排",
+  "attribution": "实景源：Artist Workshop — Oliksiy Yakovlyev / Poly Haven（CC0 1.0）。\nhttps://polyhaven.com/a/artist_workshop\nhttps://polyhaven.com/license\n从 2K HDR 原件投影并调整明暗；两张照片来自同一拍摄点，水平角 162° / 72°。原件 MD5：a8ae489db50601b645bda82c0eb2510a。\n场景设定、文字和镜头板编排：Haizhu Studio 原创。场景中的人物与故事道具为创作设定。",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "版画修复师",
+      "kind": "character",
+      "description": "棕色帆布围裙，指腹有深色纸灰，动作缓而准确。",
+      "files": []
+    },
+    {
+      "id": "set",
+      "name": "画室工作角",
+      "kind": "scene",
+      "description": "沿参考里的工作间、桌面和侧面采光建立空间，工具各有归位。",
+      "files": [
+        "files/location.webp",
+        "files/angle.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "铜制压纸轮",
+      "kind": "product",
+      "description": "细长木柄连小铜滚轮，滚面有一道偏心磨痕。",
+      "files": []
+    }
+  ],
+  "assets": [
+    {
+      "id": "location",
+      "name": "环境主视图",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/location.webp"
+    },
+    {
+      "id": "angle",
+      "name": "同机位转向参考",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/angle.webp"
+    },
+    {
+      "id": "beats",
+      "name": "三镜取景板",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/beats.webp"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 修复师的工作台",
+      "target": "image",
+      "text": "在 @画室工作角  的桌边取中近景，@版画修复师  的手悬在 @铜制压纸轮  上方，纸面反光均匀，铜件只留一条高光。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 修复师的工作台",
+      "target": "video",
+      "text": "固定桌边机位，@版画修复师  用 @铜制压纸轮  从纸张中央压向边缘，滚轮停住后才抬手检查翘角。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 修复师的工作台",
+      "target": "general",
+      "text": "围绕 @版画修复师 、@铜制压纸轮  与 @画室工作角  设计三个连续镜头：画室全貌；滚轮沿纸纹前进；压平的纸角回到焦点。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

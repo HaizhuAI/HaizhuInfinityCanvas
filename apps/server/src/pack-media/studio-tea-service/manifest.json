@@ -1,0 +1,91 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-tea-service",
+  "name": "茶具礼盒陈列",
+  "description": "展示套装 → 斟茶近景 → 安静收尾。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "产品广告",
+    "Teapot",
+    "Teacup without handle",
+    "视觉设计",
+    "圆腹茶壶",
+    "春茶陈列台",
+    "无柄茶盏"
+  ],
+  "license": "MIT（透明素材）；海柱原创编排",
+  "attribution": "透明素材：Microsoft / Fluent UI Emoji，MIT。\nTeapot — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Teapot/3D/teapot_3d.png\nTeacup without handle — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Teacup%20without%20handle/3D/teacup_without_handle_3d.png\n布景、合成与设定：Haizhu Studio 原创。\n\nMIT License\n\n    Copyright (c) Microsoft Corporation.\n\n    Permission is hereby granted, free of charge, to any person obtaining a copy\n    of this software and associated documentation files (the \"Software\"), to deal\n    in the Software without restriction, including without limitation the rights\n    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n    copies of the Software, and to permit persons to whom the Software is\n    furnished to do so, subject to the following conditions:\n\n    The above copyright notice and this permission notice shall be included in all\n    copies or substantial portions of the Software.\n\n    THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n    SOFTWARE",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "圆腹茶壶",
+      "kind": "product",
+      "description": "壶嘴、提把与壶盖构成三个识别部位，材质干净。",
+      "files": [
+        "files/lead.png"
+      ]
+    },
+    {
+      "id": "set",
+      "name": "春茶陈列台",
+      "kind": "scene",
+      "description": "温暖木色和草绿色搭配，器皿间有留白。",
+      "files": [
+        "files/stage.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "无柄茶盏",
+      "kind": "product",
+      "description": "浅口杯，杯沿圆整，茶面平稳，釉面明暗柔和。",
+      "files": [
+        "files/prop.png"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "stage",
+      "name": "双主体构图样张",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/stage.webp"
+    },
+    {
+      "id": "lead",
+      "name": "圆腹茶壶 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/lead.png"
+    },
+    {
+      "id": "prop",
+      "name": "无柄茶盏 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/prop.png"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 茶具礼盒陈列",
+      "target": "image",
+      "text": "在 @春茶陈列台  把 @圆腹茶壶  与 @无柄茶盏  按前后错位陈列，两者间留出可读间隙，台面只显示浅影。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 茶具礼盒陈列",
+      "target": "video",
+      "text": "@圆腹茶壶  从静止轻倾向 @无柄茶盏 ，茶流细而连续；壶口回正时水流先变细再断开。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 茶具礼盒陈列",
+      "target": "general",
+      "text": "围绕 @圆腹茶壶 、@无柄茶盏  与 @春茶陈列台  设计三个连续镜头：展示套装；斟茶近景；安静收尾。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

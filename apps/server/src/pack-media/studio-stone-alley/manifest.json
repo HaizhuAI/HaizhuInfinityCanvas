@@ -1,0 +1,88 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-stone-alley",
+  "name": "石巷迟到的投递",
+  "description": "街巷全貌 → 检查信封 → 走向正确门口。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "漫剧取景",
+    "街巷",
+    "日常",
+    "信件",
+    "石巷邮递员",
+    "折角石巷",
+    "青封挂号信"
+  ],
+  "license": "CC0-1.0（实景源）；海柱原创编排",
+  "attribution": "实景源：Stone Alley — Andreas Mischok / Poly Haven（CC0 1.0）。\nhttps://polyhaven.com/a/stone_alley\nhttps://polyhaven.com/license\n从 2K HDR 原件投影并调整明暗；两张照片来自同一拍摄点，水平角 5° / 177°。原件 MD5：410f6f6989d0cb4c397b158ddc6b67c1。\n场景设定、文字和镜头板编排：Haizhu Studio 原创。场景中的人物与故事道具为创作设定。",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "石巷邮递员",
+      "kind": "character",
+      "description": "浅卡其邮袋，鞋带一深一浅，走到转角会先探头。",
+      "files": []
+    },
+    {
+      "id": "set",
+      "name": "折角石巷",
+      "kind": "scene",
+      "description": "石墙和街面组成收束的通道，漫画中保持门洞与转角的相对方位。",
+      "files": [
+        "files/location.webp",
+        "files/angle.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "青封挂号信",
+      "kind": "product",
+      "description": "蓝绿色纸封，右上压着小圆章，折边有一道浅白线。",
+      "files": []
+    }
+  ],
+  "assets": [
+    {
+      "id": "location",
+      "name": "环境主视图",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/location.webp"
+    },
+    {
+      "id": "angle",
+      "name": "同机位转向参考",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/angle.webp"
+    },
+    {
+      "id": "beats",
+      "name": "三镜取景板",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/beats.webp"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 石巷迟到的投递",
+      "target": "image",
+      "text": "在 @折角石巷  的窄入口绘制 @石巷邮递员  拿着 @青封挂号信  找门牌的画面，前景墙沿遮去身体一小部分，信封色块最醒目。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 石巷迟到的投递",
+      "target": "video",
+      "text": "@石巷邮递员  将 @青封挂号信  从袋中抽出，对照门上号码再走过转角；轻微横移只为显露那扇门。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 石巷迟到的投递",
+      "target": "general",
+      "text": "围绕 @石巷邮递员 、@青封挂号信  与 @折角石巷  设计三个连续镜头：街巷全貌；检查信封；走向正确门口。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

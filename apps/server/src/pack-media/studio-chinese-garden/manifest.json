@@ -1,0 +1,88 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-chinese-garden",
+  "name": "借景园林游记",
+  "description": "图上路径 → 指尖指出转折 → 实景揭开。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "城市旅行",
+    "园林",
+    "借景",
+    "人文",
+    "园中讲解员",
+    "借景园庭",
+    "折页游园图"
+  ],
+  "license": "CC0-1.0（实景源）；海柱原创编排",
+  "attribution": "实景源：Chinese Garden — Andreas Mischok / Poly Haven（CC0 1.0）。\nhttps://polyhaven.com/a/chinese_garden\nhttps://polyhaven.com/license\n从 2K HDR 原件投影并调整明暗；两张照片来自同一拍摄点，水平角 95° / 7°。原件 MD5：e4c2abb3d679f68cdc5324a96d62704c。\n场景设定、文字和镜头板编排：Haizhu Studio 原创。场景中的人物与故事道具为创作设定。",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "园中讲解员",
+      "kind": "character",
+      "description": "素灰立领上衣，手持折好的导览图，讲话时先指远处再看访客。",
+      "files": []
+    },
+    {
+      "id": "set",
+      "name": "借景园庭",
+      "kind": "scene",
+      "description": "根据园林参考的植被、路径与建筑轮廓组织前中后景。",
+      "files": [
+        "files/location.webp",
+        "files/angle.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "折页游园图",
+      "kind": "product",
+      "description": "浅米色四折纸，手绘墨线轮廓，右页一枚红色路线点。",
+      "files": []
+    }
+  ],
+  "assets": [
+    {
+      "id": "location",
+      "name": "环境主视图",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/location.webp"
+    },
+    {
+      "id": "angle",
+      "name": "同机位转向参考",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/angle.webp"
+    },
+    {
+      "id": "beats",
+      "name": "三镜取景板",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/beats.webp"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 借景园林游记",
+      "target": "image",
+      "text": "在 @借景园庭  的路径转折处以枝叶作前景，@园中讲解员  举起 @折页游园图 ；留出与图上路径相互对照的景物。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 借景园林游记",
+      "target": "video",
+      "text": "@园中讲解员  展开 @折页游园图  指向转弯处，镜头沿指尖转向园景，直到两层遮挡错开才停。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 借景园林游记",
+      "target": "general",
+      "text": "围绕 @园中讲解员 、@折页游园图  与 @借景园庭  设计三个连续镜头：图上路径；指尖指出转折；实景揭开。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

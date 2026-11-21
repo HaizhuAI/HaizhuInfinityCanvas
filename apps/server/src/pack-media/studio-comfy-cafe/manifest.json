@@ -1,0 +1,88 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-comfy-cafe",
+  "name": "咖啡馆留座",
+  "description": "桌旁空位 → 预约卡移向桌沿 → 人物听见门响。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "电影写实",
+    "咖啡馆",
+    "等待",
+    "生活流",
+    "留座的译者",
+    "街角咖啡馆",
+    "双份预约卡"
+  ],
+  "license": "CC0-1.0（实景源）；海柱原创编排",
+  "attribution": "实景源：Comfy Café — Sergej Majboroda / Poly Haven（CC0 1.0）。\nhttps://polyhaven.com/a/comfy_cafe\nhttps://polyhaven.com/license\n从 2K HDR 原件投影并调整明暗；两张照片来自同一拍摄点，水平角 15° / 275°。原件 MD5：e8d670a951dcbb06c0bb1d3a7b351f15。\n场景设定、文字和镜头板编排：Haizhu Studio 原创。场景中的人物与故事道具为创作设定。",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "留座的译者",
+      "kind": "character",
+      "description": "卷袖灰色针织衫，带一本合起的绿色笔记本，习惯将杯把朝右。",
+      "files": []
+    },
+    {
+      "id": "set",
+      "name": "街角咖啡馆",
+      "kind": "scene",
+      "description": "室内桌椅和窗面之间留通道，以场景图为环境基准。",
+      "files": [
+        "files/location.webp",
+        "files/angle.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "双份预约卡",
+      "kind": "product",
+      "description": "对折的象牙色卡纸，边缘有两道手工压线。",
+      "files": []
+    }
+  ],
+  "assets": [
+    {
+      "id": "location",
+      "name": "环境主视图",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/location.webp"
+    },
+    {
+      "id": "angle",
+      "name": "同机位转向参考",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/angle.webp"
+    },
+    {
+      "id": "beats",
+      "name": "三镜取景板",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/beats.webp"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 咖啡馆留座",
+      "target": "image",
+      "text": "@街角咖啡馆  内的 @留座的译者  单独坐在两人桌一侧，@双份预约卡  立在空座边；保持侧光与脸部肤色。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 咖啡馆留座",
+      "target": "video",
+      "text": "让 @留座的译者  把 @双份预约卡  向空位挪半掌，抬眼望门又放下。相机留在另一张桌旁，动作结束后停一拍。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 咖啡馆留座",
+      "target": "general",
+      "text": "围绕 @留座的译者 、@双份预约卡  与 @街角咖啡馆  设计三个连续镜头：桌旁空位；预约卡移向桌沿；人物听见门响。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

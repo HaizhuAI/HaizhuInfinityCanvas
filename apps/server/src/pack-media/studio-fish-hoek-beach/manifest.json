@@ -1,0 +1,88 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-fish-hoek-beach",
+  "name": "海滩拾音手记",
+  "description": "看清海岸方向 → 按键细节 → 保持对浪的静候。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "城市旅行",
+    "海岸",
+    "旅行",
+    "环境声",
+    "海边采音师",
+    "长湾海滩",
+    "掌心录音机"
+  ],
+  "license": "CC0-1.0（实景源）；海柱原创编排",
+  "attribution": "实景源：Fish Hoek Beach — Greg Zaal、Rico Cilliers / Poly Haven（CC0 1.0）。\nhttps://polyhaven.com/a/fish_hoek_beach\nhttps://polyhaven.com/license\n从 2K HDR 原件投影并调整明暗；两张照片来自同一拍摄点，水平角 3° / 109°。原件 MD5：2277f75992e8ca4ae3f42f22152c08f3。\n场景设定、文字和镜头板编排：Haizhu Studio 原创。场景中的人物与故事道具为创作设定。",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "海边采音师",
+      "kind": "character",
+      "description": "浅蓝衬衣，布帽遮阳，背包外挂防风毛套。",
+      "files": []
+    },
+    {
+      "id": "set",
+      "name": "长湾海滩",
+      "kind": "scene",
+      "description": "以照片的海岸走向与远处地貌定位，潮湿沙面承接细碎反射。",
+      "files": [
+        "files/location.webp",
+        "files/angle.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "掌心录音机",
+      "kind": "product",
+      "description": "小型灰黑录音机，顶部防风毛套，侧面有一枚红色按钮。",
+      "files": []
+    }
+  ],
+  "assets": [
+    {
+      "id": "location",
+      "name": "环境主视图",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/location.webp"
+    },
+    {
+      "id": "angle",
+      "name": "同机位转向参考",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/angle.webp"
+    },
+    {
+      "id": "beats",
+      "name": "三镜取景板",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/beats.webp"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 海滩拾音手记",
+      "target": "image",
+      "text": "在 @长湾海滩  的岸边侧拍 @海边采音师  举起 @掌心录音机 ，海平线不要切过眼睛；把人物、近处沙面与远岸分出三层。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 海滩拾音手记",
+      "target": "video",
+      "text": "@海边采音师  按下 @掌心录音机  的按键，将话筒转向水线；一小股水退回，人物侧耳等下一次浪声。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 海滩拾音手记",
+      "target": "general",
+      "text": "围绕 @海边采音师 、@掌心录音机  与 @长湾海滩  设计三个连续镜头：看清海岸方向；按键细节；保持对浪的静候。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-warm-restaurant-night",
+  "name": "关店后的晚餐",
+  "description": "晚餐前的空餐厅 → 碗口特写 → 厨师终于坐下。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "电影写实",
+    "暖光",
+    "餐桌",
+    "夜内",
+    "收档厨师",
+    "暖灯夜餐厅",
+    "磨边白瓷碗"
+  ],
+  "license": "CC0-1.0（实景源）；海柱原创编排",
+  "attribution": "实景源：Warm Restaurant Night — Greg Zaal、Jarod Guest / Poly Haven（CC0 1.0）。\nhttps://polyhaven.com/a/warm_restaurant_night\nhttps://polyhaven.com/license\n从 2K HDR 原件投影并调整明暗；两张照片来自同一拍摄点，水平角 94° / 195°。原件 MD5：204912b76d7756ccbfb87719fd540aa5。\n场景设定、文字和镜头板编排：Haizhu Studio 原创。场景中的人物与故事道具为创作设定。",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "收档厨师",
+      "kind": "character",
+      "description": "白色短袖厨衣外系深绿围裙，毛巾折在左手边。",
+      "files": []
+    },
+    {
+      "id": "set",
+      "name": "暖灯夜餐厅",
+      "kind": "scene",
+      "description": "用餐区与工作区的纵向层次、实际灯源位置随环境参考图。",
+      "files": [
+        "files/location.webp",
+        "files/angle.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "磨边白瓷碗",
+      "kind": "product",
+      "description": "窄口碗，碗沿有一小块浅灰缺口，釉面有细密划痕。",
+      "files": []
+    }
+  ],
+  "assets": [
+    {
+      "id": "location",
+      "name": "环境主视图",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/location.webp"
+    },
+    {
+      "id": "angle",
+      "name": "同机位转向参考",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/angle.webp"
+    },
+    {
+      "id": "beats",
+      "name": "三镜取景板",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/beats.webp"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 关店后的晚餐",
+      "target": "image",
+      "text": "让 @收档厨师  坐在 @暖灯夜餐厅  靠近通道的一侧，@磨边白瓷碗  处于画幅下方；把室内暖光落在瓷沿和前臂。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 关店后的晚餐",
+      "target": "video",
+      "text": "@收档厨师  将 @磨边白瓷碗  转到缺口背向自己，坐稳后才拿起勺。镜头缓慢下移到桌面，留住灯具投影。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 关店后的晚餐",
+      "target": "general",
+      "text": "围绕 @收档厨师 、@磨边白瓷碗  与 @暖灯夜餐厅  设计三个连续镜头：晚餐前的空餐厅；碗口特写；厨师终于坐下。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

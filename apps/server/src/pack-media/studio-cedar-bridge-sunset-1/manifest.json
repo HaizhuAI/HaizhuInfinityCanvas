@@ -1,0 +1,88 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-cedar-bridge-sunset-1",
+  "name": "天桥落日告别",
+  "description": "天桥全景 → 指节拉紧编绳 → 回眸停一拍。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "城市旅行",
+    "木桥",
+    "夕照",
+    "离别",
+    "桥上旅人",
+    "暮色天桥",
+    "编绳行李扣"
+  ],
+  "license": "CC0-1.0（实景源）；海柱原创编排",
+  "attribution": "实景源：Cedar Bridge Sunset 1 — Dario Barresi / Poly Haven（CC0 1.0）。\nhttps://polyhaven.com/a/cedar_bridge_sunset_1\nhttps://polyhaven.com/license\n从 2K HDR 原件投影并调整明暗；两张照片来自同一拍摄点，水平角 90° / 276°。原件 MD5：063d8c4414a8f9efea4462bf91c27d79。\n场景设定、文字和镜头板编排：Haizhu Studio 原创。场景中的人物与故事道具为创作设定。",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "桥上旅人",
+      "kind": "character",
+      "description": "浅色衬衫外罩短风衣，帆布包斜跨，回头时先转肩。",
+      "files": []
+    },
+    {
+      "id": "set",
+      "name": "暮色天桥",
+      "kind": "scene",
+      "description": "使用天桥及周围道路的实拍视线与斜射光，保持桥两端方位一致。",
+      "files": [
+        "files/location.webp",
+        "files/angle.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "编绳行李扣",
+      "kind": "product",
+      "description": "红棕编绳扣着磨砂金属环，挂在背包外侧。",
+      "files": []
+    }
+  ],
+  "assets": [
+    {
+      "id": "location",
+      "name": "环境主视图",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/location.webp"
+    },
+    {
+      "id": "angle",
+      "name": "同机位转向参考",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/angle.webp"
+    },
+    {
+      "id": "beats",
+      "name": "三镜取景板",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/beats.webp"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 天桥落日告别",
+      "target": "image",
+      "text": "@桥上旅人  靠在 @暮色天桥  一侧，手摸 @编绳行李扣 ；让桥栏的透视带向远端，人物留在画幅偏左。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 天桥落日告别",
+      "target": "video",
+      "text": "@桥上旅人  收紧 @编绳行李扣  沿桥向前走两步，再停下回望。镜头在栏边平滑跟至停步，不越过行进轴线。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 天桥落日告别",
+      "target": "general",
+      "text": "围绕 @桥上旅人 、@编绳行李扣  与 @暮色天桥  设计三个连续镜头：天桥全景；指节拉紧编绳；回眸停一拍。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

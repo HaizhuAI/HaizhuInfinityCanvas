@@ -1,0 +1,88 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-dresden-station-night",
+  "name": "末班车的失物箱",
+  "description": "灯列建立空间 → 手指摸到缺角 → 人物向空站台回望。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "电影写实",
+    "夜站",
+    "候车",
+    "冷暖光",
+    "夜班站务员",
+    "夜站候车区",
+    "缺角行李牌"
+  ],
+  "license": "CC0-1.0（实景源）；海柱原创编排",
+  "attribution": "实景源：Dresden Station Night — Greg Zaal / Poly Haven（CC0 1.0）。\nhttps://polyhaven.com/a/dresden_station_night\nhttps://polyhaven.com/license\n从 2K HDR 原件投影并调整明暗；两张照片来自同一拍摄点，水平角 88° / 264°。原件 MD5：64511a838dfd805e64f3e785c0283fdd。\n场景设定、文字和镜头板编排：Haizhu Studio 原创。场景中的人物与故事道具为创作设定。",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "夜班站务员",
+      "kind": "character",
+      "description": "深蓝制服，袖口压出浅褶；胸前夹一支银色短笔，步幅不大。",
+      "files": []
+    },
+    {
+      "id": "set",
+      "name": "夜站候车区",
+      "kind": "scene",
+      "description": "以实景夜站的照明、结构与站台透视为准，保留候车动线。",
+      "files": [
+        "files/location.webp",
+        "files/angle.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "缺角行李牌",
+      "kind": "product",
+      "description": "米白硬纸，蓝绳穿过左上圆孔，右下缺一小角。",
+      "files": []
+    }
+  ],
+  "assets": [
+    {
+      "id": "location",
+      "name": "环境主视图",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/location.webp"
+    },
+    {
+      "id": "angle",
+      "name": "同机位转向参考",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/angle.webp"
+    },
+    {
+      "id": "beats",
+      "name": "三镜取景板",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/beats.webp"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 末班车的失物箱",
+      "target": "image",
+      "text": "从立柱边拍 @夜班站务员  拿着 @缺角行李牌 ，人物与站台边线留出安全距离；远处灯列交代 @夜站候车区  的纵深。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 末班车的失物箱",
+      "target": "video",
+      "text": "@夜班站务员  翻过 @缺角行李牌  核对背面，先朝远端看，再将它收入胸袋；镜头轻轻跟住手和视线。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 末班车的失物箱",
+      "target": "general",
+      "text": "围绕 @夜班站务员 、@缺角行李牌  与 @夜站候车区  设计三个连续镜头：灯列建立空间；手指摸到缺角；人物向空站台回望。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-bakery",
+  "name": "街角可颂早餐",
+  "description": "橱窗全貌 → 热气一缕 → 主商品定格。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "产品广告",
+    "Croissant",
+    "Hot beverage",
+    "视觉设计",
+    "黄油可颂",
+    "早餐橱窗台",
+    "早餐热咖啡"
+  ],
+  "license": "MIT（透明素材）；海柱原创编排",
+  "attribution": "透明素材：Microsoft / Fluent UI Emoji，MIT。\nCroissant — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Croissant/3D/croissant_3d.png\nHot beverage — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Hot%20beverage/3D/hot_beverage_3d.png\n布景、合成与设定：Haizhu Studio 原创。\n\nMIT License\n\n    Copyright (c) Microsoft Corporation.\n\n    Permission is hereby granted, free of charge, to any person obtaining a copy\n    of this software and associated documentation files (the \"Software\"), to deal\n    in the Software without restriction, including without limitation the rights\n    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n    copies of the Software, and to permit persons to whom the Software is\n    furnished to do so, subject to the following conditions:\n\n    The above copyright notice and this permission notice shall be included in all\n    copies or substantial portions of the Software.\n\n    THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n    SOFTWARE",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "黄油可颂",
+      "kind": "product",
+      "description": "弧形酥皮，表面层次与烘烤深浅可辨。",
+      "files": [
+        "files/lead.png"
+      ]
+    },
+    {
+      "id": "set",
+      "name": "早餐橱窗台",
+      "kind": "scene",
+      "description": "奶油白和浅褐台面，窗光从左，后景柔化。",
+      "files": [
+        "files/stage.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "早餐热咖啡",
+      "kind": "product",
+      "description": "带杯碟的热饮，杯口椭圆与蒸汽轴线明确。",
+      "files": [
+        "files/prop.png"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "stage",
+      "name": "双主体构图样张",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/stage.webp"
+    },
+    {
+      "id": "lead",
+      "name": "黄油可颂 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/lead.png"
+    },
+    {
+      "id": "prop",
+      "name": "早餐热咖啡 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/prop.png"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 街角可颂早餐",
+      "target": "image",
+      "text": "@黄油可颂  和 @早餐热咖啡  在 @早餐橱窗台  一前一后，酥皮层次置于焦点，杯口完整，不堆叠过多装饰。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 街角可颂早餐",
+      "target": "video",
+      "text": "从 @早餐热咖啡  的烟气缓慢拉焦到 @黄油可颂  的酥皮边缘，窗光固定，停留一拍供后期叠字。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 街角可颂早餐",
+      "target": "general",
+      "text": "围绕 @黄油可颂 、@早餐热咖啡  与 @早餐橱窗台  设计三个连续镜头：橱窗全貌；热气一缕；主商品定格。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

@@ -15,6 +15,7 @@ export default defineConfig({
   banner: { js: "import { createRequire as __hzcCreateRequire } from 'node:module'; const require = __hzcCreateRequire(import.meta.url);" },
   // built-in Agent Skills ship next to the bundle (dist/skills). Node API, not `cp`, so it works on Windows CI.
   onSuccess: async () => {
+    cpSync('src/pack-media', 'dist/pack-media', { recursive: true })
     if (existsSync('skills')) cpSync('skills', 'dist/skills', { recursive: true })
   },
 })

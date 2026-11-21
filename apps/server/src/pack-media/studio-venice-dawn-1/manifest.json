@@ -1,0 +1,88 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-venice-dawn-1",
+  "name": "水城清晨采风",
+  "description": "宽幅交代晨岸 → 铅笔寻找水平 → 画纸与实景对照。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "城市旅行",
+    "清晨",
+    "水城",
+    "旅行",
+    "桥头速写客",
+    "水城晨岸",
+    "方形速写夹"
+  ],
+  "license": "CC0-1.0（实景源）；海柱原创编排",
+  "attribution": "实景源：Venice Dawn 1 — Greg Zaal、Rico Cilliers / Poly Haven（CC0 1.0）。\nhttps://polyhaven.com/a/venice_dawn_1\nhttps://polyhaven.com/license\n从 2K HDR 原件投影并调整明暗；两张照片来自同一拍摄点，水平角 185° / 282°。原件 MD5：c14e20a7176206d40add5ca408045a5b。\n场景设定、文字和镜头板编排：Haizhu Studio 原创。场景中的人物与故事道具为创作设定。",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "桥头速写客",
+      "kind": "character",
+      "description": "赭色轻便外套，膝上硬壳画夹，铅笔系一截棉绳。",
+      "files": []
+    },
+    {
+      "id": "set",
+      "name": "水城晨岸",
+      "kind": "scene",
+      "description": "保留实拍建筑的排列与水面颜色，远处轮廓服从现场空气感。",
+      "files": [
+        "files/location.webp",
+        "files/angle.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "方形速写夹",
+      "kind": "product",
+      "description": "灰纸硬底，右侧两只黑色长尾夹，露出浅色炭笔痕。",
+      "files": []
+    }
+  ],
+  "assets": [
+    {
+      "id": "location",
+      "name": "环境主视图",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/location.webp"
+    },
+    {
+      "id": "angle",
+      "name": "同机位转向参考",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/angle.webp"
+    },
+    {
+      "id": "beats",
+      "name": "三镜取景板",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/beats.webp"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 水城清晨采风",
+      "target": "image",
+      "text": "让 @桥头速写客  抱着 @方形速写夹  站在 @水城晨岸  一侧，水上建筑和画纸的留白形成左右对照。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 水城清晨采风",
+      "target": "video",
+      "text": "@桥头速写客  在 @方形速写夹  上轻画一条水平线，停笔与河岸核对，再补一个屋顶轮廓。由纸面拉焦到实景。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 水城清晨采风",
+      "target": "general",
+      "text": "围绕 @桥头速写客 、@方形速写夹  与 @水城晨岸  设计三个连续镜头：宽幅交代晨岸；铅笔寻找水平；画纸与实景对照。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

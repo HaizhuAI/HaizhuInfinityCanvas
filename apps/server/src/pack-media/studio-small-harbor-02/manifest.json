@@ -1,0 +1,88 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-small-harbor-02",
+  "name": "港口交班日志",
+  "description": "建立水陆方向 → 翻页看水渍 → 记完后观察泊位。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "电影写实",
+    "港口",
+    "水面",
+    "交接",
+    "码头记录员",
+    "小港泊位",
+    "防潮交班簿"
+  ],
+  "license": "CC0-1.0（实景源）；海柱原创编排",
+  "attribution": "实景源：Small Harbor 02 — Greg Zaal / Poly Haven（CC0 1.0）。\nhttps://polyhaven.com/a/small_harbor_02\nhttps://polyhaven.com/license\n从 2K HDR 原件投影并调整明暗；两张照片来自同一拍摄点，水平角 170° / 25°。原件 MD5：f156c841dbc6cebd6dfc8eff06c943dc。\n场景设定、文字和镜头板编排：Haizhu Studio 原创。场景中的人物与故事道具为创作设定。",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "码头记录员",
+      "kind": "character",
+      "description": "旧卡其防风衣，腰间夹石墨铅笔，右手常扶栏。",
+      "files": []
+    },
+    {
+      "id": "set",
+      "name": "小港泊位",
+      "kind": "scene",
+      "description": "沿实拍水面与码头边缘构图，保持水陆分界和消失点。",
+      "files": [
+        "files/location.webp",
+        "files/angle.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "防潮交班簿",
+      "kind": "product",
+      "description": "灰蓝封皮，黑色橡皮筋横跨下半部，纸角略有水渍。",
+      "files": []
+    }
+  ],
+  "assets": [
+    {
+      "id": "location",
+      "name": "环境主视图",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/location.webp"
+    },
+    {
+      "id": "angle",
+      "name": "同机位转向参考",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/angle.webp"
+    },
+    {
+      "id": "beats",
+      "name": "三镜取景板",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/beats.webp"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 港口交班日志",
+      "target": "image",
+      "text": "@码头记录员  面朝 @小港泊位  的泊位，前景以栏杆围住 @防潮交班簿  的角，远处开阔水面保留呼吸空间。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 港口交班日志",
+      "target": "video",
+      "text": "@码头记录员  从衣袋取出 @防潮交班簿  翻到书签页，铅笔记下一笔后抬眼看向水面；轻微手持跟住肩部。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 港口交班日志",
+      "target": "general",
+      "text": "围绕 @码头记录员 、@防潮交班簿  与 @小港泊位  设计三个连续镜头：建立水陆方向；翻页看水渍；记完后观察泊位。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

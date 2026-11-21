@@ -45,6 +45,8 @@ export interface AssetPackManifest {
   description: string
   author?: string
   license?: string
+  /** Media rights notices and source URLs, preserved in portable archives. */
+  attribution?: string
   tags?: string[]
   subjects: AssetPackSubjectManifest[]
   assets: AssetPackMediaManifest[]
@@ -74,9 +76,11 @@ export interface AssetPackSummary {
     prompts: number
   }
   importedAt?: string
+  coverFile?: string
 }
 
 export interface AssetPackDetail extends AssetPackSummary {
+  attribution?: string
   subjects: AssetPackResolvedSubject[]
   assets: AssetPackMediaManifest[]
   prompts: AssetPackPromptManifest[]
@@ -202,6 +206,7 @@ export function validateAssetPackManifest(raw: unknown): AssetPackManifest {
     description,
     author,
     license,
+    ...(typeof o.attribution === 'string' && o.attribution.trim() ? { attribution: o.attribution.trim().slice(0, 12000) } : {}),
     tags,
     subjects,
     assets,

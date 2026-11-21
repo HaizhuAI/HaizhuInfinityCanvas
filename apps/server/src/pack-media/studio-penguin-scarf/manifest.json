@@ -1,0 +1,91 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-penguin-scarf",
+  "name": "企鹅的冬日围巾",
+  "description": "寒冷出场 → 围巾滑近 → 企鹅满意地眨眼。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "萌宠动画",
+    "Penguin",
+    "Scarf",
+    "角色锚点",
+    "南岸小企鹅",
+    "冬日衣帽间",
+    "针织长围巾"
+  ],
+  "license": "MIT（透明素材）；海柱原创编排",
+  "attribution": "透明素材：Microsoft / Fluent UI Emoji，MIT。\nPenguin — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Penguin/3D/penguin_3d.png\nScarf — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Scarf/3D/scarf_3d.png\n布景、合成与设定：Haizhu Studio 原创。\n\nMIT License\n\n    Copyright (c) Microsoft Corporation.\n\n    Permission is hereby granted, free of charge, to any person obtaining a copy\n    of this software and associated documentation files (the \"Software\"), to deal\n    in the Software without restriction, including without limitation the rights\n    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n    copies of the Software, and to permit persons to whom the Software is\n    furnished to do so, subject to the following conditions:\n\n    The above copyright notice and this permission notice shall be included in all\n    copies or substantial portions of the Software.\n\n    THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n    SOFTWARE",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "南岸小企鹅",
+      "kind": "character",
+      "description": "黑白企鹅，翼尖短，走路时身体左右轻摆。",
+      "files": [
+        "files/lead.png"
+      ]
+    },
+    {
+      "id": "set",
+      "name": "冬日衣帽间",
+      "kind": "scene",
+      "description": "冷调背景配一个低矮挂架，场景留出企鹅转身空间。",
+      "files": [
+        "files/stage.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "针织长围巾",
+      "kind": "product",
+      "description": "织物带清楚的流苏和弯折，作为独立造型与材质参照。",
+      "files": [
+        "files/prop.png"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "stage",
+      "name": "双主体构图样张",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/stage.webp"
+    },
+    {
+      "id": "lead",
+      "name": "南岸小企鹅 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/lead.png"
+    },
+    {
+      "id": "prop",
+      "name": "针织长围巾 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/prop.png"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 企鹅的冬日围巾",
+      "target": "image",
+      "text": "@南岸小企鹅  和 @针织长围巾  并排出现在 @冬日衣帽间 ，围巾先铺在低凳上，保持角色眼睛与胸部清晰。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 企鹅的冬日围巾",
+      "target": "video",
+      "text": "@南岸小企鹅  用喙轻拖 @针织长围巾  的一端，身体退半步，流苏因摩擦稍后跟上，镜头固定。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 企鹅的冬日围巾",
+      "target": "general",
+      "text": "围绕 @南岸小企鹅 、@针织长围巾  与 @冬日衣帽间  设计三个连续镜头：寒冷出场；围巾滑近；企鹅满意地眨眼。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

@@ -17,6 +17,7 @@ export default defineConfig({
     js: "import { createRequire as __hzcCreateRequire } from 'node:module'; const require = __hzcCreateRequire(import.meta.url);",
   },
   onSuccess: async () => {
+    cpSync(resolve('../server/src/pack-media'), 'dist/pack-media', { recursive: true })
     const ownSkills = resolve('skills')
     const sharedSkills = resolve('../server/skills')
     if (existsSync(ownSkills)) cpSync(ownSkills, 'dist/skills', { recursive: true })

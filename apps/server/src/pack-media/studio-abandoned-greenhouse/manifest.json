@@ -1,0 +1,88 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-abandoned-greenhouse",
+  "name": "玻璃温室的遗种",
+  "description": "先看屋架 → 试管中种子滑落 → 人物缓慢回望。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "漫剧取景",
+    "悬疑漫剧",
+    "植物",
+    "玻璃",
+    "温室守种人",
+    "遗种温室",
+    "封蜡种子管"
+  ],
+  "license": "CC0-1.0（实景源）；海柱原创编排",
+  "attribution": "实景源：Abandoned Greenhouse — Andreas Mischok / Poly Haven（CC0 1.0）。\nhttps://polyhaven.com/a/abandoned_greenhouse\nhttps://polyhaven.com/license\n从 2K HDR 原件投影并调整明暗；两张照片来自同一拍摄点，水平角 3° / 180°。原件 MD5：4aced5ed1134298efd06d04a721c87c3。\n场景设定、文字和镜头板编排：Haizhu Studio 原创。场景中的人物与故事道具为创作设定。",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "温室守种人",
+      "kind": "character",
+      "description": "油绿短披肩、深色绑发，腰侧挂小铜匙，查看植物时先蹲下。",
+      "files": []
+    },
+    {
+      "id": "set",
+      "name": "遗种温室",
+      "kind": "scene",
+      "description": "把温室结构与植被化为可重复画的三层背景，玻璃分格与入口保持一致。",
+      "files": [
+        "files/location.webp",
+        "files/angle.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "封蜡种子管",
+      "kind": "product",
+      "description": "短玻璃试管，软木塞封红蜡，装三颗暗褐种子。",
+      "files": []
+    }
+  ],
+  "assets": [
+    {
+      "id": "location",
+      "name": "环境主视图",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/location.webp"
+    },
+    {
+      "id": "angle",
+      "name": "同机位转向参考",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/angle.webp"
+    },
+    {
+      "id": "beats",
+      "name": "三镜取景板",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/beats.webp"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 玻璃温室的遗种",
+      "target": "image",
+      "text": "以 @遗种温室  的实景构图绘制漫画首格，@温室守种人  在前景举起 @封蜡种子管  对光，保留玻璃格与枝叶的遮挡关系。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 玻璃温室的遗种",
+      "target": "video",
+      "text": "@温室守种人  转动 @封蜡种子管 ，最后一颗种子滑到管底，人物停住看向身后；环境只动一片近处叶子。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 玻璃温室的遗种",
+      "target": "general",
+      "text": "围绕 @温室守种人 、@封蜡种子管  与 @遗种温室  设计三个连续镜头：先看屋架；试管中种子滑落；人物缓慢回望。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

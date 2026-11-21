@@ -1,0 +1,61 @@
+// Built open server on a fresh data directory. Every browser request stays on loopback.
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+const path = require('node:path')
+const os = require('node:os')
+const base = process.env.HZC_URL || 'http://127.0.0.1:8788'
+
+;(async () => {
+  const created = await fetch(base + '/api/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({name:'制作包验收',graph:{version:1,nodes:[],edges:[]}}) })
+  assert.ok(created.ok)
+  const project = await created.json()
+  const graph = async () => (await (await fetch(base + '/api/projects/' + project.id)).json()).graph
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage({ viewport: { width: 1500, height: 950 }, reducedMotion: 'reduce' })
+    const external = [], errors = []
+    page.on('pageerror', err => errors.push(err.message))
+    await page.route(/^https?:\/\//, r => {
+      if (r.request().url().startsWith(base + '/')) return r.continue()
+      external.push(r.request().url()); return r.abort()
+    })
+    await page.goto(base)
+    const t = id => page.getByTestId(id)
+    await t('rail-packs').click()
+    const list = t('packs-list'), theme = page.getByLabel('素材包主题'), search = page.getByLabel('搜索素材包')
+    await list.locator('[data-testid^="pack-card-"]').first().waitFor()
+    assert.equal(await list.locator('[data-testid^="pack-card-"]').count(),38)
+    await theme.selectOption('萌宠动画')
+    assert.equal(await list.locator('[data-testid^="pack-card-"]').count(),6)
+    await search.fill('@水獭邮差')
+    assert.equal(await list.locator('[data-testid^="pack-card-"]').count(),1)
+    const card = t('pack-card-studio-otter-mail')
+    await card.getByRole('button',{name:'水獭邮局开门', exact:true}).click()
+    await card.getByText('媒体素材',{exact:true}).waitFor()
+    await page.waitForFunction(() => [...document.querySelectorAll('.pack-media img')].length === 3 && [...document.querySelectorAll('.pack-media img')].every(i => i.naturalWidth > 0))
+    await card.getByText('素材来源与许可').click()
+    assert.match(await card.locator('.pack-credit p').innerText(),/Microsoft Corporation/)
+    await card.getByText('素材来源与许可').click()
+    await page.screenshot({path:path.join(process.env.HZC_E2E_OUT || os.tmpdir(),'hzc-production-pack-panel.png')})
+    await t('pack-install-all-studio-otter-mail').click()
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="node-subject"]').length === 3)
+    const after = await graph()
+    assert.ok(after.nodes.filter(n=>n.type==='subject').every(n=>n.data.params.images.length===1))
+    await card.locator('.pack-media-row').filter({hasText:'透明素材'}).first().getByRole('button',{name:'加入'}).click()
+    await t('node-image').first().waitFor()
+    const dl = page.waitForEvent('download')
+    await card.getByRole('link',{name:'导出'}).click()
+    assert.equal((await dl).suggestedFilename(),'studio-otter-mail.hzpack')
+    await search.fill('不存在的主题')
+    await list.getByRole('button',{name:'重置筛选'}).click()
+    assert.equal(await list.locator('[data-testid^="pack-card-"]').count(),38)
+    for (const surface of ['image','video']) {
+      await t('surface-'+surface).click()
+      await page.getByLabel('选择素材包').selectOption('studio-telescope')
+      await t('wb-pack-chip-观星望远镜').click()
+      assert.match(await t('wb-prompt').inputValue(),/@观星望远镜/)
+    }
+    assert.deepEqual(external,[]); assert.deepEqual(errors,[])
+    console.log('38 offline packs: search, theme, preview decode, credits, subjects, individual media, archive and both workbenches passed')
+  } finally { await browser.close() }
+})().catch(e => { console.error(e); process.exitCode=1 })

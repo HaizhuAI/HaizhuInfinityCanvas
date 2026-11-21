@@ -64,7 +64,15 @@ export function CreationWorkbench({ kind }: { kind: 'image' | 'video' }) {
   const [optimizing, setOptimizing] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [filterAll, setFilterAll] = useState(false)
-  const [packSubjects, setPackSubjects] = useState<{ handle: string; packName: string; promptSample?: string }[]>([])
+  const [chosenPack, setChosenPack] = useState('')
+  const packId = packs.some(p => p.id === chosenPack) ? chosenPack : packs[0]?.id
+  const [loadedPack, setLoadedPack] = useState<AssetPackDetail | null>(null)
+  const [packError, setPackError] = useState('')
+  const currentPack = loadedPack?.id === packId ? loadedPack : null
+  const packSubjects = (currentPack?.subjects ?? []).map(sub => ({
+    handle: sub.name, packName: currentPack!.name,
+    promptSample: currentPack!.prompts.find(pr => pr.target === kind && pr.text.includes('@' + sub.name))?.text,
+  }))
 
   const firstInputRef = useRef<HTMLInputElement>(null)
   const lastInputRef = useRef<HTMLInputElement>(null)
@@ -93,22 +101,10 @@ export function CreationWorkbench({ kind }: { kind: 'image' | 'video' }) {
   // Load quick-insert @handles from starter/platform/user Asset Packs
   useEffect(() => {
     let alive = true
-    void Promise.all(packs.slice(0, 8).map((p) => api.getPack(p.id).catch(() => null))).then((loaded) => {
-      if (!alive) return
-      const out: { handle: string; packName: string; promptSample?: string }[] = []
-      const seen = new Set<string>()
-      for (const d of loaded.filter((x): x is AssetPackDetail => !!x)) {
-        const sample = d.prompts.find((pr) => !pr.target || pr.target === 'general' || pr.target === kind)?.text
-        for (const sub of d.subjects) {
-          if (seen.has(sub.name)) continue
-          seen.add(sub.name)
-          out.push({ handle: sub.name, packName: d.name, promptSample: sample })
-        }
-      }
-      setPackSubjects(out.slice(0, 12))
-    })
+    setPackError('')
+    if (packId) void api.getPack(packId).then(d => { if (alive) setLoadedPack(d) }).catch(() => { if (alive) { setLoadedPack(null); setPackError('暂时无法读取所选素材包') } })
     return () => { alive = false }
-  }, [packs, kind])
+  }, [packs, packId])
 
   // Poll while any workbench item is running (in addition to SSE)
   const hasRunning = items.some((i) => i.status === 'running')
@@ -425,9 +421,13 @@ export function CreationWorkbench({ kind }: { kind: 'image' | 'video' }) {
             )}
           </div>
 
-          {(canvasSubjects.length > 0 || packSubjects.length > 0) && (
+          {(canvasSubjects.length > 0 || packs.length > 0) && (
             <div className="wb-sec">
               <span className="wb-sec-lbl">一键插入角色与素材包主体</span>
+              {!!packs.length && <select aria-label="选择素材包" value={packId ?? ''} onChange={e => setChosenPack(e.target.value)}>
+                {packs.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>}
+              {packError && <span className="muted" role="status">{packError}</span>}
               <div className="wb-chips">
                 {canvasSubjects.map((s) => (
                   <button

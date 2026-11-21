@@ -1,0 +1,91 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-hedgehog-basket",
+  "name": "刺猬野餐分篮",
+  "description": "篮子落位 → 探头嗅闻 → 找到食物。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "萌宠动画",
+    "Hedgehog",
+    "Basket",
+    "角色锚点",
+    "野餐刺猬",
+    "林间野餐角",
+    "编织野餐篮"
+  ],
+  "license": "MIT（透明素材）；海柱原创编排",
+  "attribution": "透明素材：Microsoft / Fluent UI Emoji，MIT。\nHedgehog — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Hedgehog/3D/hedgehog_3d.png\nBasket — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Basket/3D/basket_3d.png\n布景、合成与设定：Haizhu Studio 原创。\n\nMIT License\n\n    Copyright (c) Microsoft Corporation.\n\n    Permission is hereby granted, free of charge, to any person obtaining a copy\n    of this software and associated documentation files (the \"Software\"), to deal\n    in the Software without restriction, including without limitation the rights\n    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n    copies of the Software, and to permit persons to whom the Software is\n    furnished to do so, subject to the following conditions:\n\n    The above copyright notice and this permission notice shall be included in all\n    copies or substantial portions of the Software.\n\n    THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n    SOFTWARE",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "野餐刺猬",
+      "kind": "character",
+      "description": "低重心刺猬，背刺形成清楚外轮廓，鼻尖朝前。",
+      "files": [
+        "files/lead.png"
+      ]
+    },
+    {
+      "id": "set",
+      "name": "林间野餐角",
+      "kind": "scene",
+      "description": "草地边的一小块开阔布景，篮底与角色脚部处在同一平面。",
+      "files": [
+        "files/stage.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "编织野餐篮",
+      "kind": "product",
+      "description": "上宽下窄的提篮，弧形把手与篮身留有空隙。",
+      "files": [
+        "files/prop.png"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "stage",
+      "name": "双主体构图样张",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/stage.webp"
+    },
+    {
+      "id": "lead",
+      "name": "野餐刺猬 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/lead.png"
+    },
+    {
+      "id": "prop",
+      "name": "编织野餐篮 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/prop.png"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 刺猬野餐分篮",
+      "target": "image",
+      "text": "在 @林间野餐角  将 @编织野餐篮  放在 @野餐刺猬  侧面，篮把避开背刺，镜头与鼻尖同高。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 刺猬野餐分篮",
+      "target": "video",
+      "text": "@野餐刺猬  绕过 @编织野餐篮  闻一圈，篮子保持不动，结束时刺猬鼻尖轻触篮边。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 刺猬野餐分篮",
+      "target": "general",
+      "text": "围绕 @野餐刺猬 、@编织野餐篮  与 @林间野餐角  设计三个连续镜头：篮子落位；探头嗅闻；找到食物。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

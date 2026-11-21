@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, Contact, Download, FileUp, FolderArchive, Info, PackagePlus, Plus, Sparkles, Trash } from 'lucide-react'
 import { SUBJECT_KIND_LABEL, type AssetPackDetail } from '@hzc/core'
-import { api, packFileUrl } from './api'
+import { api, packFileUrl, packExportUrl } from './api'
 import { useStore } from './store'
 
 const SOURCE_BADGE: Record<string, string> = {
@@ -22,6 +22,12 @@ export function AssetPacksPanel() {
   const [exportOpen, setExportOpen] = useState(false)
   const [packName, setPackName] = useState('')
   const [packDesc, setPackDesc] = useState('')
+  const [query, setQuery] = useState('')
+  const [theme, setTheme] = useState('')
+  const themes = [...new Set(packs.map(p => p.tags[0]).filter(Boolean))]
+  const words = query.toLowerCase().trim().split(/\s+/).map(word => word.replace(/^@/, '')).filter(Boolean)
+  const shown = packs.filter(p => (!theme || p.tags.includes(theme)) && words.every(word =>
+    [p.name, p.description, ...p.tags, SOURCE_BADGE[p.source]].join(' ').toLowerCase().includes(word)))
   const fileRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -97,6 +103,11 @@ export function AssetPacksPanel() {
     setBusy(true)
     const st = useStore.getState()
     try {
+      if (st.surface === 'canvas' && projectId) {
+        await st.save()
+        const current = useStore.getState()
+        if (current.projectId !== projectId || current.saveState === 'error') throw new Error('请先保存当前画布，再载入素材包')
+      }
       const res = await api.installPack(packId, {
         projectId: st.surface === 'canvas' ? (projectId ?? undefined) : undefined,
         itemKind,
@@ -104,7 +115,7 @@ export function AssetPacksPanel() {
       })
       if (res.installedAssets.length) void st.loadAssets().catch(() => undefined)
       if (res.installedPrompts) void st.loadPrompts().catch(() => undefined)
-      if (res.rev && projectId) {
+      if (res.rev && projectId && useStore.getState().projectId === projectId) {
         await st.pullCanvas()
         if (res.addedNodeIds.length) {
           st.showNodes(res.addedNodeIds)
@@ -163,25 +174,34 @@ export function AssetPacksPanel() {
         </form>
       )}
 
+      <div className="pack-filters">
+        <input type="search" aria-label="搜索素材包" placeholder="搜索场景、主题或主体名" value={query} onChange={e => setQuery(e.target.value)} />
+        <div><select aria-label="素材包主题" value={theme} onChange={e => setTheme(e.target.value)}>
+          <option value="">全部主题</option>{themes.map(t => <option key={t}>{t}</option>)}
+        </select><span className="muted" role="status">{shown.length} 套</span></div>
+      </div>
       <div className="lscroll" data-testid="packs-list">
-        {packs.map((p) => {
+        {!shown.length && <div className="lempty">没有匹配的素材包。<button type="button" className="btn xs" onClick={() => { setQuery(''); setTheme('') }}>重置筛选</button></div>}
+        {shown.map((p) => {
           const open = expandedId === p.id
           const detail = details[p.id]
           return (
             <div key={p.id} style={{ borderBottom: '1px solid var(--line)', padding: '10px 12px' }} data-testid={`pack-card-${p.id}`}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, cursor: 'pointer' }} onClick={() => void toggleExpand(p.id)}>
+              <button type="button" className="pack-summary" aria-label={p.name} aria-expanded={open} onClick={() => void toggleExpand(p.id)}>
+                {p.coverFile && <img className="pack-cover" src={packFileUrl(p.id, p.coverFile)} alt="" loading="lazy" />}
+                <span className="pack-summary-line">
                 <ChevronRight size={15} style={{ marginTop: 3, transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .15s', flexShrink: 0 }} />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <strong style={{ fontSize: 13 }}>{p.name}</strong>
                     <span className="tag" style={{ fontSize: 10.5 }}>{SOURCE_BADGE[p.source] ?? p.source}</span>
-                  </div>
-                  {p.description && <div className="muted" style={{ fontSize: 11.5, marginTop: 3, lineHeight: 1.4 }}>{p.description}</div>}
-                  <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+                  </span>
+                  {p.description && <span className="pack-description muted">{p.description}</span>}
+                  <span className="muted" style={{ display: 'block', fontSize: 11, marginTop: 4 }}>
                     角色/主体 {p.counts.subjects} · 媒体 {p.counts.assets} · 提示词 {p.counts.prompts}
-                  </div>
-                </div>
-              </div>
+                  </span>
+                </span></span>
+              </button>
 
               <div style={{ display: 'flex', gap: 6, marginTop: 8, paddingLeft: 22 }}>
                 <button className="btn xs" disabled={busy} onClick={() => void installItem(p.id, 'all')} data-testid={`pack-install-all-${p.id}`}>
@@ -197,6 +217,7 @@ export function AssetPacksPanel() {
                     <Trash />
                   </button>
                 )}
+                {canManage && <a href={packExportUrl(p.id)} download={p.id + '.hzpack'} className="btn xs ghost" title="导出这个素材包"><Download />导出</a>}
               </div>
 
               {open && detail && (
@@ -223,6 +244,12 @@ export function AssetPacksPanel() {
                     </div>
                   )}
 
+                  {detail.assets.length > 0 && <section className="pack-media"><strong>媒体素材</strong>
+                    {detail.assets.map(a => <div key={a.id} className="pack-media-row">
+                      {a.kind === 'image' && <img src={packFileUrl(p.id, a.file)} alt="" loading="lazy" />}
+                      <span>{a.name}</span><button type="button" className="btn xs" disabled={busy} onClick={() => void installItem(p.id, 'asset', a.id)}>加入</button>
+                    </div>)}
+                  </section>}
                   {detail.prompts.length > 0 && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <div className="muted" style={{ fontSize: 11, fontWeight: 600 }}>预设提示词模板</div>
@@ -240,6 +267,7 @@ export function AssetPacksPanel() {
                       ))}
                     </div>
                   )}
+                  {detail.attribution && <details className="pack-credit"><summary>素材来源与许可</summary><p>{detail.attribution}</p></details>}
                 </div>
               )}
             </div>

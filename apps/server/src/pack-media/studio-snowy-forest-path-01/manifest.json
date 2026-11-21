@@ -1,0 +1,88 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-snowy-forest-path-01",
+  "name": "雪径迷路的铃声",
+  "description": "脚印通向小径 → 铜铃露出 → 巡护员辨声。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "漫剧取景",
+    "冬季",
+    "童话",
+    "脚印",
+    "雪径巡护员",
+    "雪林小径",
+    "麻绳小铜铃"
+  ],
+  "license": "CC0-1.0（实景源）；海柱原创编排",
+  "attribution": "实景源：Snowy Forest Path 01 — Oliksiy Yakovlyev / Poly Haven（CC0 1.0）。\nhttps://polyhaven.com/a/snowy_forest_path_01\nhttps://polyhaven.com/license\n从 2K HDR 原件投影并调整明暗；两张照片来自同一拍摄点，水平角 0° / 91°。原件 MD5：94d3c0e2ad8b940f16799e0583092a00。\n场景设定、文字和镜头板编排：Haizhu Studio 原创。场景中的人物与故事道具为创作设定。",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "雪径巡护员",
+      "kind": "character",
+      "description": "暗红针织帽与灰蓝外套，雪地上步幅匀称。",
+      "files": []
+    },
+    {
+      "id": "set",
+      "name": "雪林小径",
+      "kind": "scene",
+      "description": "雪面、树干和远景路径按参考归纳成三个明度层，保留行走方向。",
+      "files": [
+        "files/location.webp",
+        "files/angle.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "麻绳小铜铃",
+      "kind": "product",
+      "description": "小铜铃用双股麻绳系紧，铃舌略偏一侧。",
+      "files": []
+    }
+  ],
+  "assets": [
+    {
+      "id": "location",
+      "name": "环境主视图",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/location.webp"
+    },
+    {
+      "id": "angle",
+      "name": "同机位转向参考",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/angle.webp"
+    },
+    {
+      "id": "beats",
+      "name": "三镜取景板",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/beats.webp"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 雪径迷路的铃声",
+      "target": "image",
+      "text": "在 @雪林小径  前景雪面放 @麻绳小铜铃 ，@雪径巡护员  蹲下时双脚仍在同一串脚印上；树影仅用两档灰度表现。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 雪径迷路的铃声",
+      "target": "video",
+      "text": "@雪径巡护员  拾起 @麻绳小铜铃 ，抖落雪粉，听到细响后向路径深处看去；停在铃绳缓慢垂直的一刻。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 雪径迷路的铃声",
+      "target": "general",
+      "text": "围绕 @雪径巡护员 、@麻绳小铜铃  与 @雪林小径  设计三个连续镜头：脚印通向小径；铜铃露出；巡护员辨声。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

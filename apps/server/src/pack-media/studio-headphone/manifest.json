@@ -1,0 +1,91 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-headphone",
+  "name": "耳机听感上新",
+  "description": "全貌 → 耳罩结构 → 停在品牌留白。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "产品广告",
+    "Headphone",
+    "Musical notes",
+    "视觉设计",
+    "试听耳机",
+    "录音棚陈列台",
+    "节奏音符"
+  ],
+  "license": "MIT（透明素材）；海柱原创编排",
+  "attribution": "透明素材：Microsoft / Fluent UI Emoji，MIT。\nHeadphone — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Headphone/3D/headphone_3d.png\nMusical notes — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Musical%20notes/3D/musical_notes_3d.png\n布景、合成与设定：Haizhu Studio 原创。\n\nMIT License\n\n    Copyright (c) Microsoft Corporation.\n\n    Permission is hereby granted, free of charge, to any person obtaining a copy\n    of this software and associated documentation files (the \"Software\"), to deal\n    in the Software without restriction, including without limitation the rights\n    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n    copies of the Software, and to permit persons to whom the Software is\n    furnished to do so, subject to the following conditions:\n\n    The above copyright notice and this permission notice shall be included in all\n    copies or substantial portions of the Software.\n\n    THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n    SOFTWARE",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "试听耳机",
+      "kind": "product",
+      "description": "头戴式结构，耳罩和头梁固定，插画轮廓以透明图为准。",
+      "files": [
+        "files/lead.png"
+      ]
+    },
+    {
+      "id": "set",
+      "name": "录音棚陈列台",
+      "kind": "scene",
+      "description": "以低饱和靛蓝背景衬托耳罩，产品下方留足投影空间。",
+      "files": [
+        "files/stage.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "节奏音符",
+      "kind": "product",
+      "description": "两枚连写音符，作为节拍与声音的视觉提示。",
+      "files": [
+        "files/prop.png"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "stage",
+      "name": "双主体构图样张",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/stage.webp"
+    },
+    {
+      "id": "lead",
+      "name": "试听耳机 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/lead.png"
+    },
+    {
+      "id": "prop",
+      "name": "节奏音符 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/prop.png"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 耳机听感上新",
+      "target": "image",
+      "text": "让 @试听耳机  居中展示在 @录音棚陈列台 ，@节奏音符  作为侧边小型图形，头梁保持完整。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 耳机听感上新",
+      "target": "video",
+      "text": "相机围绕 @试听耳机  小幅侧移，@节奏音符  按耳罩节奏弹起两次再停，产品形状不变。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 耳机听感上新",
+      "target": "general",
+      "text": "围绕 @试听耳机 、@节奏音符  与 @录音棚陈列台  设计三个连续镜头：全貌；耳罩结构；停在品牌留白。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

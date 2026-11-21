@@ -1,0 +1,88 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-forest-cave",
+  "name": "林洞回声探路",
+  "description": "入口划分明暗 → 音叉微颤 → 向导确认方向。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "漫剧取景",
+    "奇幻",
+    "探险",
+    "入口",
+    "寻声向导",
+    "林中岩洞",
+    "黄铜音叉"
+  ],
+  "license": "CC0-1.0（实景源）；海柱原创编排",
+  "attribution": "实景源：Forest Cave — Andreas Mischok / Poly Haven（CC0 1.0）。\nhttps://polyhaven.com/a/forest_cave\nhttps://polyhaven.com/license\n从 2K HDR 原件投影并调整明暗；两张照片来自同一拍摄点，水平角 85° / 143°。原件 MD5：66f2bdc8acf51c1847100555e4d094fe。\n场景设定、文字和镜头板编排：Haizhu Studio 原创。场景中的人物与故事道具为创作设定。",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "寻声向导",
+      "kind": "character",
+      "description": "短斗篷系土红结，手肘处有浅色补丁，步伐谨慎。",
+      "files": []
+    },
+    {
+      "id": "set",
+      "name": "林中岩洞",
+      "kind": "scene",
+      "description": "根据入口亮暗对比与前景岩石划定边界，人物始终可看见回程方向。",
+      "files": [
+        "files/location.webp",
+        "files/angle.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "黄铜音叉",
+      "kind": "product",
+      "description": "细柄音叉，两股顶端等长，柄上系一条短绳。",
+      "files": []
+    }
+  ],
+  "assets": [
+    {
+      "id": "location",
+      "name": "环境主视图",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/location.webp"
+    },
+    {
+      "id": "angle",
+      "name": "同机位转向参考",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/angle.webp"
+    },
+    {
+      "id": "beats",
+      "name": "三镜取景板",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/beats.webp"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 林洞回声探路",
+      "target": "image",
+      "text": "从 @林中岩洞  的阴影边缘看 @寻声向导  将 @黄铜音叉  靠近耳侧，洞口保留一块干净的亮域，背景层层递暗。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 林洞回声探路",
+      "target": "video",
+      "text": "@寻声向导  轻碰 @黄铜音叉  后停步倾听，先转耳再转肩；相机向洞内横移半步，仍保留来路。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 林洞回声探路",
+      "target": "general",
+      "text": "围绕 @寻声向导 、@黄铜音叉  与 @林中岩洞  设计三个连续镜头：入口划分明暗；音叉微颤；向导确认方向。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

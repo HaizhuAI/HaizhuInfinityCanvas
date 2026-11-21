@@ -1,0 +1,91 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-telescope",
+  "name": "天文馆观星导览",
+  "description": "导览入口 → 观测方向 → 目的星体。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "官网与科普",
+    "Telescope",
+    "Ringed planet",
+    "视觉设计",
+    "观星望远镜",
+    "星图导览页",
+    "环带行星"
+  ],
+  "license": "MIT（透明素材）；海柱原创编排",
+  "attribution": "透明素材：Microsoft / Fluent UI Emoji，MIT。\nTelescope — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Telescope/3D/telescope_3d.png\nRinged planet — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Ringed%20planet/3D/ringed_planet_3d.png\n布景、合成与设定：Haizhu Studio 原创。\n\nMIT License\n\n    Copyright (c) Microsoft Corporation.\n\n    Permission is hereby granted, free of charge, to any person obtaining a copy\n    of this software and associated documentation files (the \"Software\"), to deal\n    in the Software without restriction, including without limitation the rights\n    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n    copies of the Software, and to permit persons to whom the Software is\n    furnished to do so, subject to the following conditions:\n\n    The above copyright notice and this permission notice shall be included in all\n    copies or substantial portions of the Software.\n\n    THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n    SOFTWARE",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "观星望远镜",
+      "kind": "product",
+      "description": "镜筒架在固定支架上，指向明确，轮廓易识别。",
+      "files": [
+        "files/lead.png"
+      ]
+    },
+    {
+      "id": "set",
+      "name": "星图导览页",
+      "kind": "scene",
+      "description": "深蓝底留一块浅字区域，星图不绘制虚构的精确轨道。",
+      "files": [
+        "files/stage.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "环带行星",
+      "kind": "product",
+      "description": "明亮球体及倾斜的环带，作为导览的示意标志。",
+      "files": [
+        "files/prop.png"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "stage",
+      "name": "双主体构图样张",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/stage.webp"
+    },
+    {
+      "id": "lead",
+      "name": "观星望远镜 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/lead.png"
+    },
+    {
+      "id": "prop",
+      "name": "环带行星 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/prop.png"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 天文馆观星导览",
+      "target": "image",
+      "text": "用 @观星望远镜  作为 @星图导览页  的前景标志，让 @环带行星  落在望远镜指向的远处，区分示意和实拍。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 天文馆观星导览",
+      "target": "video",
+      "text": "先对焦近处 @观星望远镜 ，再将注意力平滑转至 @环带行星 ；环带只作低速转动，字幕位置固定。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 天文馆观星导览",
+      "target": "general",
+      "text": "围绕 @观星望远镜 、@环带行星  与 @星图导览页  设计三个连续镜头：导览入口；观测方向；目的星体。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

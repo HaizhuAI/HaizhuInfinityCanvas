@@ -1,0 +1,91 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-laptop-gem",
+  "name": "矿石质感官网首屏",
+  "description": "环境底图 → 真实界面 → 给下载入口留空间。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "官网与科普",
+    "Laptop",
+    "Gem stone",
+    "视觉设计",
+    "产品演示电脑",
+    "矿石产品首屏",
+    "蓝色切面晶石"
+  ],
+  "license": "MIT（透明素材）；海柱原创编排",
+  "attribution": "透明素材：Microsoft / Fluent UI Emoji，MIT。\nLaptop — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Laptop/3D/laptop_3d.png\nGem stone — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Gem%20stone/3D/gem_stone_3d.png\n布景、合成与设定：Haizhu Studio 原创。\n\nMIT License\n\n    Copyright (c) Microsoft Corporation.\n\n    Permission is hereby granted, free of charge, to any person obtaining a copy\n    of this software and associated documentation files (the \"Software\"), to deal\n    in the Software without restriction, including without limitation the rights\n    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n    copies of the Software, and to permit persons to whom the Software is\n    furnished to do so, subject to the following conditions:\n\n    The above copyright notice and this permission notice shall be included in all\n    copies or substantial portions of the Software.\n\n    THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n    SOFTWARE",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "产品演示电脑",
+      "kind": "product",
+      "description": "笔记本张开，屏幕是待替换的展示位置，机身简洁。",
+      "files": [
+        "files/lead.png"
+      ]
+    },
+    {
+      "id": "set",
+      "name": "矿石产品首屏",
+      "kind": "scene",
+      "description": "冷灰蓝背景，左上留足标题区，右侧承托产品演示窗。",
+      "files": [
+        "files/stage.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "蓝色切面晶石",
+      "kind": "product",
+      "description": "蓝色透明切面，亮暗分区清楚，适合作自然材质意象。",
+      "files": [
+        "files/prop.png"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "stage",
+      "name": "双主体构图样张",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/stage.webp"
+    },
+    {
+      "id": "lead",
+      "name": "产品演示电脑 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/lead.png"
+    },
+    {
+      "id": "prop",
+      "name": "蓝色切面晶石 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/prop.png"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 矿石质感官网首屏",
+      "target": "image",
+      "text": "在 @矿石产品首屏  右半区摆放 @产品演示电脑 ，@蓝色切面晶石  只作为材质和层次参照；屏幕内容用真实产品截图替换，文字留在网页层。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 矿石质感官网首屏",
+      "target": "video",
+      "text": "相机向 @蓝色切面晶石  轻微横移，再停到 @产品演示电脑  的屏幕，主标题区保持安定；最后一帧可用作网页动效封面。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 矿石质感官网首屏",
+      "target": "general",
+      "text": "围绕 @产品演示电脑 、@蓝色切面晶石  与 @矿石产品首屏  设计三个连续镜头：环境底图；真实界面；给下载入口留空间。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

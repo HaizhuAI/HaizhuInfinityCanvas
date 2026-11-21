@@ -1,0 +1,91 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-microscope",
+  "name": "微观观察课堂",
+  "description": "认识器材 → 对比用途 → 单独呈现观察区域。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "官网与科普",
+    "Microscope",
+    "Test tube",
+    "视觉设计",
+    "课堂显微镜",
+    "实验课堂图板",
+    "透明试管"
+  ],
+  "license": "MIT（透明素材）；海柱原创编排",
+  "attribution": "透明素材：Microsoft / Fluent UI Emoji，MIT。\nMicroscope — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Microscope/3D/microscope_3d.png\nTest tube — https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Test%20tube/3D/test_tube_3d.png\n布景、合成与设定：Haizhu Studio 原创。\n\nMIT License\n\n    Copyright (c) Microsoft Corporation.\n\n    Permission is hereby granted, free of charge, to any person obtaining a copy\n    of this software and associated documentation files (the \"Software\"), to deal\n    in the Software without restriction, including without limitation the rights\n    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n    copies of the Software, and to permit persons to whom the Software is\n    furnished to do so, subject to the following conditions:\n\n    The above copyright notice and this permission notice shall be included in all\n    copies or substantial portions of the Software.\n\n    THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n    SOFTWARE",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "课堂显微镜",
+      "kind": "product",
+      "description": "镜筒、物镜与载物台层级清楚，适合作为教学识别图。",
+      "files": [
+        "files/lead.png"
+      ]
+    },
+    {
+      "id": "set",
+      "name": "实验课堂图板",
+      "kind": "scene",
+      "description": "浅青教学底色与留白网格，文字安排在图像右侧。",
+      "files": [
+        "files/stage.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "透明试管",
+      "kind": "product",
+      "description": "试管口与液面清晰，竖放时重心稳定。",
+      "files": [
+        "files/prop.png"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "stage",
+      "name": "双主体构图样张",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/stage.webp"
+    },
+    {
+      "id": "lead",
+      "name": "课堂显微镜 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/lead.png"
+    },
+    {
+      "id": "prop",
+      "name": "透明试管 · 透明素材",
+      "kind": "image",
+      "mime": "image/png",
+      "file": "files/prop.png"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 微观观察课堂",
+      "target": "image",
+      "text": "在 @实验课堂图板  上将 @课堂显微镜  放左、@透明试管  放右，用对齐线表示观察工具与盛放容器的不同作用，标签留给编辑。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 微观观察课堂",
+      "target": "video",
+      "text": "镜头从 @透明试管  平移至 @课堂显微镜  载物台，再慢慢仰至镜筒，镜头结束保持两件器材可认。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 微观观察课堂",
+      "target": "general",
+      "text": "围绕 @课堂显微镜 、@透明试管  与 @实验课堂图板  设计三个连续镜头：认识器材；对比用途；单独呈现观察区域。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

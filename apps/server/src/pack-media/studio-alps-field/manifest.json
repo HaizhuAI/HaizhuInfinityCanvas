@@ -1,0 +1,88 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-alps-field",
+  "name": "山地徒步路书",
+  "description": "读册定位 → 指向山脊 → 人物走入环境。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "城市旅行",
+    "山地",
+    "远景",
+    "户外",
+    "山路测绘员",
+    "高山草甸",
+    "布面路线册"
+  ],
+  "license": "CC0-1.0（实景源）；海柱原创编排",
+  "attribution": "实景源：Alps Field — Andreas Mischok / Poly Haven（CC0 1.0）。\nhttps://polyhaven.com/a/alps_field\nhttps://polyhaven.com/license\n从 2K HDR 原件投影并调整明暗；两张照片来自同一拍摄点，水平角 73° / 260°。原件 MD5：5abfeb43c4d60566973da21483e8cfbd。\n场景设定、文字和镜头板编排：Haizhu Studio 原创。场景中的人物与故事道具为创作设定。",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "山路测绘员",
+      "kind": "character",
+      "description": "茶色遮阳帽、青灰徒步背心，胸前挂一支细笔。",
+      "files": []
+    },
+    {
+      "id": "set",
+      "name": "高山草甸",
+      "kind": "scene",
+      "description": "以山地全景的地平线与草甸层次为准，留出沿地形走向的路径。",
+      "files": [
+        "files/location.webp",
+        "files/angle.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "布面路线册",
+      "kind": "product",
+      "description": "绿色布面小册，橙色书签从顶部伸出。",
+      "files": []
+    }
+  ],
+  "assets": [
+    {
+      "id": "location",
+      "name": "环境主视图",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/location.webp"
+    },
+    {
+      "id": "angle",
+      "name": "同机位转向参考",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/angle.webp"
+    },
+    {
+      "id": "beats",
+      "name": "三镜取景板",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/beats.webp"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 山地徒步路书",
+      "target": "image",
+      "text": "@山路测绘员  在 @高山草甸  的近景查看 @布面路线册 ，远处山体占画面上半部；光照及草地色温沿参考。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 山地徒步路书",
+      "target": "video",
+      "text": "@山路测绘员  用手指沿 @布面路线册  找到转折，合上书再朝山脊迈步；相机顺其视线缓慢抬高。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 山地徒步路书",
+      "target": "general",
+      "text": "围绕 @山路测绘员 、@布面路线册  与 @高山草甸  设计三个连续镜头：读册定位；指向山脊；人物走入环境。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}

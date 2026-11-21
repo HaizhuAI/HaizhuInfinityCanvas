@@ -1,11 +1,13 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   AssetPackError,
   BUILTIN_STARTER_PACKS,
   MAX_SUBJECT_IMAGES,
   PACK_FORMAT,
   PACK_VERSION,
+  findFreeSpot,
   isPackSlug,
   isSafePackFilePath,
   packSlug,
@@ -27,9 +29,32 @@ import { readZip, zipBuffer, type ZipInput } from './zip'
 
 const MAX_PACK_ZIP_BYTES = 256 * 1024 * 1024
 const MAX_SINGLE_FILE_BYTES = 64 * 1024 * 1024
+const builtinMediaRoot = fileURLToPath(new URL('./pack-media/', import.meta.url))
+let productionPacks: AssetPackManifest[] | undefined
+function bundledManifests(): AssetPackManifest[] {
+  if (productionPacks) return productionPacks
+  const entries = readdirSync(builtinMediaRoot, { withFileTypes: true }).filter(e => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))
+  productionPacks = entries.map(e => {
+    const pack = validateAssetPackManifest(JSON.parse(readFileSync(join(builtinMediaRoot, e.name, 'manifest.json'), 'utf8')))
+    if (pack.id !== e.name) throw new AssetPackError('内置素材包目录与 ID 不匹配：' + e.name)
+    return pack
+  })
+  return productionPacks
+}
 
 interface PackSidecar {
   importedAt?: string
+}
+
+function rewritePackMentions(text: string, subjects: AssetPackSubjectManifest[], renamed: Map<string, string>) {
+  const names = subjects.map(s => s.name).sort((a, b) => b.length - a.length)
+  let result = ''
+  for (let i = 0; i < text.length;) {
+    const match = text[i] === '@' && names.find(name => text.startsWith(name, i + 1))
+    if (match) { result += '@' + (renamed.get(match) ?? match); i += match.length + 1 }
+    else result += text[i++]
+  }
+  return result
 }
 
 function mimeFromExt(file: string, fallback = 'application/octet-stream'): string {
@@ -69,6 +94,8 @@ function toDetail(m: AssetPackManifest, source: PackSource, importedAt?: string)
     source,
     author: m.author,
     license: m.license,
+    attribution: m.attribution,
+    coverFile: m.assets.find(a => a.kind === 'image')?.file,
     tags: m.tags ?? [],
     counts: {
       subjects: m.subjects.length,
@@ -92,7 +119,7 @@ function toDetail(m: AssetPackManifest, source: PackSource, importedAt?: string)
 }
 
 function toSummary(d: AssetPackDetail): AssetPackSummary {
-  const { subjects: _s, assets: _a, prompts: _p, ...summary } = d
+  const { subjects: _s, assets: _a, prompts: _p, attribution: _credits, ...summary } = d
   return summary
 }
 
@@ -120,7 +147,7 @@ export class PackStore {
       this.platformDir = opts.platformDir
       mkdirSync(this.platformDir, { recursive: true })
     }
-    for (const b of BUILTIN_STARTER_PACKS) {
+    for (const b of [...BUILTIN_STARTER_PACKS, ...bundledManifests()]) {
       this.builtin.set(b.id, b)
     }
   }
@@ -176,7 +203,7 @@ export class PackStore {
   private locate(id: string): { detail: AssetPackDetail; manifest: AssetPackManifest; dir?: string } | undefined {
     if (!isPackSlug(id)) return undefined
     const b = this.builtin.get(id)
-    if (b) return { detail: toDetail(b, 'builtin'), manifest: b }
+    if (b) return { detail: toDetail(b, 'builtin'), manifest: b, dir: b.assets.length ? join(builtinMediaRoot, id) : undefined }
     if (this.platformDir) {
       const p = this.readDirPack(this.platformDir, id, 'platform')
       if (p) return { detail: toDetail(p.manifest, 'platform', p.importedAt), manifest: p.manifest, dir: p.dir }
@@ -194,6 +221,7 @@ export class PackStore {
     if (!isSafePackFilePath(relFile)) return undefined
     const loc = this.locate(packId)
     if (!loc?.dir) return undefined
+    if (!loc.manifest.assets.some(a => a.file === relFile) && !loc.manifest.subjects.some(s => s.files?.includes(relFile))) return undefined
     const abs = join(loc.dir, relFile)
     if (!existsSync(abs)) return undefined
     const assetEntry = loc.manifest.assets.find((a) => a.file === relFile)
@@ -450,15 +478,17 @@ export class PackStore {
 
     const proj = opts.projectId ? store.getProject(opts.projectId) : undefined
     let graph = proj?.graph
+    const renamed = new Map<string, string>()
 
     if (mode === 'all' || mode === 'asset') {
+      const boundFiles = new Set(loc.manifest.subjects.flatMap(s => s.files ?? []))
       const targets = mode === 'asset'
         ? loc.manifest.assets.filter((a) => a.id === opts.itemId)
         : loc.manifest.assets
       if (mode === 'asset' && !targets.length) throw new AssetPackError('素材包中没有该媒体条目')
       for (const a of targets) {
         const ref = putPackFile(a.file, a.name)
-        if (ref && graph && mode === 'asset') {
+        if (ref && graph && (mode === 'asset' || !boundFiles.has(a.file))) {
           const nodeId = `n_${nextId()}`
           addedNodeIds.push(nodeId)
           graph = {
@@ -468,7 +498,7 @@ export class PackStore {
               {
                 id: nodeId,
                 type: a.kind,
-                position: opts.at ?? { x: 120, y: 120 },
+                position: findFreeSpot(graph.nodes, opts.at ?? { x: 120, y: 120 }, { w: 320, h: 380 }),
                 data: { label: a.name, assetId: ref.assetId, mime: ref.mime },
               },
             ],
@@ -495,6 +525,7 @@ export class PackStore {
           graph = placed.graph
           addedNodeIds.push(placed.nodeId)
           handle = placed.handle
+          if (handle !== s.name) renamed.set(s.name, handle)
         }
         outSubject = { name: s.name, handle, kind: s.kind, description: s.description, images }
       }
@@ -507,10 +538,10 @@ export class PackStore {
       if (mode === 'prompt' && !targets.length) throw new AssetPackError('素材包中没有该提示词条目')
       const existingTexts = new Set(store.listPrompts().map((p) => p.text.trim()))
       for (const p of targets) {
-        promptText = p.text
-        if (!existingTexts.has(p.text.trim())) {
-          store.addPrompt(p.text, p.title)
-          existingTexts.add(p.text.trim())
+        promptText = renamed.size ? rewritePackMentions(p.text, loc.manifest.subjects, renamed) : p.text
+        if (!existingTexts.has(promptText.trim())) {
+          store.addPrompt(promptText, p.title)
+          existingTexts.add(promptText.trim())
           installedPrompts++
         }
       }

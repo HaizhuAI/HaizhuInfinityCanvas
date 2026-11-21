@@ -1,0 +1,88 @@
+{
+  "format": "haizhu-asset-pack",
+  "version": 1,
+  "id": "studio-old-outdoor-theater",
+  "name": "空剧场的返场",
+  "description": "空场 → 节目单被展开 → 谢幕的人独自停住。",
+  "author": "Haizhu Studio",
+  "tags": [
+    "漫剧取景",
+    "舞台",
+    "成长",
+    "剧团",
+    "小剧团提词员",
+    "露天剧场",
+    "纸面节目单"
+  ],
+  "license": "CC0-1.0（实景源）；海柱原创编排",
+  "attribution": "实景源：Old Outdoor Theater — Sergej Majboroda / Poly Haven（CC0 1.0）。\nhttps://polyhaven.com/a/old_outdoor_theater\nhttps://polyhaven.com/license\n从 2K HDR 原件投影并调整明暗；两张照片来自同一拍摄点，水平角 265° / 55°。原件 MD5：4a609588f0e5cdf67363e8615e2d310d。\n场景设定、文字和镜头板编排：Haizhu Studio 原创。场景中的人物与故事道具为创作设定。",
+  "subjects": [
+    {
+      "id": "lead",
+      "name": "小剧团提词员",
+      "kind": "character",
+      "description": "靛蓝背带裤，夹着折角剧本，说话前会轻叩纸边。",
+      "files": []
+    },
+    {
+      "id": "set",
+      "name": "露天剧场",
+      "kind": "scene",
+      "description": "从实景空场、围墙和拱门确定表演区与观看方向，围墙作为背景定位参照。",
+      "files": [
+        "files/location.webp",
+        "files/angle.webp"
+      ]
+    },
+    {
+      "id": "prop",
+      "name": "纸面节目单",
+      "kind": "product",
+      "description": "薄米色纸对折，封面一条手绘红幕布，折缝已经起毛。",
+      "files": []
+    }
+  ],
+  "assets": [
+    {
+      "id": "location",
+      "name": "环境主视图",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/location.webp"
+    },
+    {
+      "id": "angle",
+      "name": "同机位转向参考",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/angle.webp"
+    },
+    {
+      "id": "beats",
+      "name": "三镜取景板",
+      "kind": "image",
+      "mime": "image/webp",
+      "file": "files/beats.webp"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "still",
+      "title": "首帧 · 空剧场的返场",
+      "target": "image",
+      "text": "让 @小剧团提词员  带着 @纸面节目单  从 @露天剧场  的边缘进入，开阔的空场与小人物形成尺度反差，轮廓不被前景吞没。"
+    },
+    {
+      "id": "motion",
+      "title": "续拍 · 空剧场的返场",
+      "target": "video",
+      "text": "@小剧团提词员  展开 @纸面节目单 ，轻拍两下纸页，朝空的场地鞠躬。镜头固定，让余风掀动纸边。"
+    },
+    {
+      "id": "story",
+      "title": "三镜调度 · 空剧场的返场",
+      "target": "general",
+      "text": "围绕 @小剧团提词员 、@纸面节目单  与 @露天剧场  设计三个连续镜头：空场；节目单被展开；谢幕的人独自停住。逐镜交代机位、动作的起止姿态及剪切点，保持既定光向与道具归属。"
+    }
+  ]
+}
