@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 import { useReactFlow } from '@xyflow/react'
-import type { ProjectGraph } from '@hzc/core'
+import { findFreeSpot, type ProjectGraph } from '@hzc/core'
 import { useStore, type CanvasNodeData } from './store'
 
 export type AddPayload = { type: string; profileId?: string }
@@ -40,10 +40,20 @@ export function useAddNode() {
     addNode(p.type, freeSpot(target), p.profileId, data), [addNode, freeSpot])
 
   const addTemplate = useCallback((g: ProjectGraph) => {
-    loadTemplate(g)
+    if (!g.nodes.length) return
+    const existing = getNodes()
+    let placed = g
+    if (existing.length) {
+      const minX = Math.min(...g.nodes.map(n => n.position.x)), minY = Math.min(...g.nodes.map(n => n.position.y))
+      const w = Math.max(...g.nodes.map(n => n.position.x + (n.data.size?.w ?? 340))) - minX
+      const h = Math.max(...g.nodes.map(n => n.position.y + (n.data.size?.h ?? 420))) - minY
+      const at = findFreeSpot(existing, freeSpot(), { w, h })
+      placed = { ...g, nodes: g.nodes.map(n => ({ ...n, position: { x: at.x + n.position.x - minX, y: at.y + n.position.y - minY } })) }
+    }
+    loadTemplate(placed)
     // let React Flow measure the new nodes before fitting
-    requestAnimationFrame(() => requestAnimationFrame(() => void fitView({ maxZoom: 1, padding: 0.25, duration: 400 })))
-  }, [loadTemplate, fitView])
+    requestAnimationFrame(() => requestAnimationFrame(() => void fitView({ nodes: placed.nodes.map(({ id }) => ({ id })), maxZoom: 1, padding: 0.25, duration: 400 })))
+  }, [loadTemplate, fitView, getNodes, freeSpot])
 
   return { addAt, addTemplate, freeSpot }
 }

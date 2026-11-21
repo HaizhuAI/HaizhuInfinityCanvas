@@ -24,6 +24,7 @@ import { ApiError, api, assetUrl, type WorkbenchItem } from './api'
 import { formatMoney } from './money'
 import { defaultProfileFor, useStore } from './store'
 import './workbench.css'
+import { PromptPicker } from './PromptPicker'
 
 const CAMERA_CHIPS = ['镜头缓慢推进', '平滑环绕跟拍', '低角度手持跟拍', '中近景固定特写', '拉远展现全景']
 const COUNTS = [1, 2, 4] as const
@@ -49,6 +50,7 @@ export function CreationWorkbench({ kind }: { kind: 'image' | 'video' }) {
   const [profileId, setProfileId] = useState('')
   const [videoMode, setVideoMode] = useState<'text' | 'first-last' | 'refs'>('text')
   const [prompt, setPrompt] = useState('')
+  const [picker, setPicker] = useState(false)
   const [negativePrompt, setNegativePrompt] = useState('')
   const [aspect, setAspect] = useState<string>('16:9')
   const [count, setCount] = useState<number>(1)
@@ -389,6 +391,7 @@ export function CreationWorkbench({ kind }: { kind: 'image' | 'video' }) {
           <div className="wb-sec">
             <div className="wb-sec-lbl">
               <span>创作提示词（支持直接输入 @角色名 调用设定与参考图）</span>
+              <button type="button" className="btn xs" onClick={() => setPicker(true)}>选择创作模板</button>
               <button
                 type="button"
                 className="btn xs ghost"
@@ -407,6 +410,8 @@ export function CreationWorkbench({ kind }: { kind: 'image' | 'video' }) {
               onChange={(e) => setPrompt(e.target.value)}
               data-testid="wb-prompt"
             />
+            {picker && <PromptPicker start={{ target: kind === 'image' ? 'image-gen' : 'video-gen' }} close={() => setPicker(false)}
+              applyLabel="加入工作台提示词" apply={(text) => { setPrompt(cur => cur.trim() ? cur.trimEnd() + '\n\n' + text : text); setPicker(false) }} />}
             {promptSkills.length > 0 && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5 }}>
                 <span className="muted">提示词 Skill：</span>

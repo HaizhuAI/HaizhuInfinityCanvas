@@ -1,6 +1,9 @@
 import { useMemo, useRef, useState } from 'react'
 import { AudioLines, ChevronRight, Image as ImageIcon, Info, Plus, Search, Star, Trash, Upload, Video } from 'lucide-react'
+import { PROMPT_CHAINS } from './templates'
 import { STYLE_GROUPS } from './prompts'
+import { CREATIVE_PROMPTS, PROMPT_CATEGORIES, matchPrompt } from './creativePrompts'
+import { CanvasPromptPicker, type PickerStart } from './PromptPicker'
 import { CATEGORY_LABEL, NODE_TYPES, type NodeCategory } from '@hzc/core'
 import { api, assetUrl } from './api'
 import { mediaKind, startDrag } from './dnd'
@@ -158,10 +161,12 @@ export function PromptLibrary() {
   const savePrompt = useStore((s) => s.savePrompt)
   const applyPrompt = useStore((s) => s.applyPrompt)
   const showToast = useStore((s) => s.showToast)
-  const { addAt } = useAddNode()
+  const { addAt, addTemplate } = useAddNode()
   const [q, setQ] = useState('')
   const [draft, setDraft] = useState('')
+  const [picker, setPicker] = useState<PickerStart | null>(null)
   const query = q.trim().toLowerCase()
+  const matches = query ? CREATIVE_PROMPTS.filter(c => matchPrompt(c, query)) : []
   const use = (text: string, label?: string) => {
     const r = applyPrompt(text)
     if (r?.ok) showToast(`已加到「${r.where}」`)
@@ -180,13 +185,20 @@ export function PromptLibrary() {
       <div className="lpanel-head"><h2>提示词库</h2></div>
       <div className="lsearch">
         <Search aria-hidden="true" />
-        <input placeholder="搜索风格或收藏" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜索提示词" />
+        <input placeholder="搜索模板、风格或收藏" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜索提示词" type="search" />
       </div>
-      <div className="lhint muted">选中一个节点后点击，加到它的提示词里；也可以拖到画布上。</div>
       <div className="lscroll">
+        <section className="pk-entry">
+          <div className="pk-line"><strong>创作模板</strong><button type="button" className="btn xs" onClick={() => setPicker({ query: q })}>浏览全部 {CREATIVE_PROMPTS.length} 条</button></div>
+          {query ? <>{matches.slice(0, 5).map(c => <button type="button" key={c.id} className="pk-hit" onClick={() => setPicker({ id: c.id, query: q })}>{c.title}<small>{c.category}</small></button>)}
+            {matches.length > 5 && <button type="button" className="btn xs" onClick={() => setPicker({ query: q })}>查看全部 {matches.length} 个匹配模板</button>}
+            {!matches.length && <p className="muted">没有匹配的创作模板</p>}</> :
+            <div className="pk-cats">{PROMPT_CATEGORIES.map(category => <button type="button" key={category} onClick={() => setPicker({ category })}>{category}</button>)}</div>}
+          {!query && <details className="lsec"><summary>从模板搭建示例流程</summary><div className="pk-chain">{PROMPT_CHAINS.map(t => <button type="button" key={t.id} className="btn xs" onClick={() => { addTemplate(t.graph()); showToast('流程已加入画布，可先检查连线和模型再运行') }}>{t.name}</button>)}</div></details>}
+        </section>
         <details className="lsec" open>
           <summary><ChevronRight className="chev" aria-hidden="true" />我的收藏<span className="count">{saved.length}</span></summary>
-          <form className="padd" onSubmit={(e) => { e.preventDefault(); if (draft.trim()) void savePrompt(draft.trim()).then(() => setDraft('')) }}>
+          <form className="padd" onSubmit={(e) => { e.preventDefault(); if (draft.trim()) void savePrompt(draft.trim()).then(ok => { if (ok) setDraft('') }) }}>
             <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="写一段常用提示词，回车收藏" aria-label="新的收藏" data-testid="prompt-new" />
           </form>
           {saved.filter((p) => !query || `${p.title} ${p.text}`.toLowerCase().includes(query)).map((p) => item(p.id, p.title, p.text,
@@ -205,6 +217,7 @@ export function PromptLibrary() {
           )
         })}
       </div>
+      {picker && <CanvasPromptPicker start={picker} close={() => setPicker(null)} />}
     </>
   )
 }

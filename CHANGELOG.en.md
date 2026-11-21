@@ -4,6 +4,10 @@ Release notes in English. The Chinese notes are in [CHANGELOG.md](./CHANGELOG.md
 
 From 1.0.0-rc.9 on, every entry is a full translation of the Chinese one. Earlier versions are summarised under [Earlier versions](#earlier-versions-summary).
 
+## [1.0.0-rc.30] — 2026-11-21
+
+Added 48 offline, editable prompt templates in eight creative categories, with parameter editing, full-text customization, favorites and canvas insertion. Image and video workbenches share the same catalog. Two wired examples demonstrate character continuity and product motion.
+
 ## [1.0.0-rc.29] — 2026-11-21 (release candidate)
 
 Adds a keyword-to-product-video template, six editable shot recipes, and original-footage cuts from visual storyboard selections. Export a sequence or individual clips with optional portrait framing. Per-shot captions and voice tracks follow timeline order, and editor bundles store shared source footage once.

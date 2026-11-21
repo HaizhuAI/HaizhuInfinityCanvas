@@ -1,4 +1,5 @@
 import type { ProjectGraph } from '@hzc/core'
+import { CREATIVE_PROMPTS, renderPrompt } from './creativePrompts'
 
 export interface Template {
   id: string; name: string; description: string
@@ -11,8 +12,47 @@ export interface Template {
 
 const id = (p: string) => `${p}_${Math.random().toString(36).slice(2, 8)}`
 
+function recipe(key: string, values: Record<string, string>) {
+  const card = CREATIVE_PROMPTS.find(c => c.id === key)
+  if (!card) throw new Error(`找不到创作模板：${key}`)
+  return renderPrompt(card, values)
+}
+
+export const PROMPT_CHAINS: Template[] = [
+  {
+    id: 'prompt-character-film', name: '定妆图 → 场景首帧 → 视频', description: '角色定妆、场景空镜、双参考合成首帧，再让角色完成一个动作。每个节点都可以编辑或单独运行。',
+    flow: ['image-gen', 'image-gen', 'video-gen'],
+    graph: () => {
+      const cast = id('cast'), set = id('set'), still = id('still'), clip = id('clip')
+      const who = '穿灰色针织背心的成年钟表修复师', room = '清晨的旧钟表铺'
+      return { version: 1, nodes: [
+        { id: cast, type: 'image-gen', position: { x: 0, y: 0 }, data: { label: '角色定妆', text: recipe('casting', { 角色: who, 识别点: '圆框眼镜、右侧分缝和左肩一处补丁' }), params: { aspect_ratio: '3:4' } } },
+        { id: set, type: 'image-gen', position: { x: 0, y: 440 }, data: { label: '场景空镜', text: `${room}，无人。平视镜头，窗在左侧，工作台在右侧，后墙挂着三座木钟。保留人物站位和柔和侧光。`, params: { aspect_ratio: '16:9' } } },
+        { id: still, type: 'image-gen', position: { x: 420, y: 160 }, data: { label: '角色与场景首帧', text: recipe('two-ref', { 角色: who, 位置: '右侧工作台旁，身体面向左窗' }), params: { aspect_ratio: '16:9' } } },
+        { id: clip, type: 'video-gen', position: { x: 840, y: 160 }, data: { label: '首帧微动', text: recipe('first-frame', { 动作: '停下手中的工作，抬眼看向墙上的钟', 次要运动: '窗边的薄纱缓慢鼓起' }), params: { aspect_ratio: '16:9' } } },
+      ], edges: [
+        { id: id('e'), source: cast, sourceHandle: 'out', target: still, targetHandle: 'ref' },
+        { id: id('e'), source: set, sourceHandle: 'out', target: still, targetHandle: 'ref' },
+        { id: id('e'), source: still, sourceHandle: 'out', target: clip, targetHandle: 'first' },
+      ] }
+    },
+  },
+  {
+    id: 'prompt-product-demo', name: '产品主图 → 动作演示', description: '先确认产品结构和布光，再把主图作为首帧制作竖屏演示。',
+    flow: ['image-gen', 'video-gen'],
+    graph: () => {
+      const still = id('still'), clip = id('clip'), product = '带铝合金转轴的折叠台灯'
+      return { version: 1, nodes: [
+        { id: still, type: 'image-gen', position: { x: 0, y: 0 }, data: { label: '折叠台灯主图', text: recipe('metal', { 商品: product, 背景: '暖灰桌面，台灯处于折叠状态，转轴清楚可见' }), params: { aspect_ratio: '9:16' } } },
+        { id: clip, type: 'video-gen', position: { x: 420, y: 0 }, data: { label: '展开动作演示', text: recipe('mechanism', { 商品: product, 活动部件: '灯臂转轴' }), params: { aspect_ratio: '9:16' } } },
+      ], edges: [{ id: id('e'), source: still, sourceHandle: 'out', target: clip, targetHandle: 'first' }] }
+    },
+  },
+]
+
 /** Starter graphs offered on an empty canvas. Model nodes are left unbound on purpose. */
 export const TEMPLATES: Template[] = [
+  ...PROMPT_CHAINS,
   {
     id: 'keyword-product-short',
     name: '关键词 → 产品短片',

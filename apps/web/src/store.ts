@@ -263,9 +263,9 @@ export interface State {
   loadAssets: () => Promise<void>
   loadPrompts: () => Promise<void>
   /** save text to the prompt library */
-  savePrompt: (text: string, title?: string) => Promise<void>
+  savePrompt: (text: string, title?: string) => Promise<boolean>
   /** add a prompt to the selected node's prompt — or to the text node that feeds it; none selected → undefined */
-  applyPrompt: (text: string) => { ok: true; where: string } | { ok: false; reason: string } | undefined
+  applyPrompt: (text: string, join?: 'phrase' | 'paragraph') => { ok: true; where: string } | { ok: false; reason: string } | undefined
   setLeftPanel: (p: State['leftPanel']) => void
   openLightbox: (a: State['lightbox']) => void
   /** select exactly this node (used by the inspector and keyboard flows) */
@@ -834,9 +834,10 @@ export const useStore = create<State>((set, get) => ({
       await api.savePrompt(text, title)
       await get().loadPrompts()
       get().showToast('已收藏到提示词库', { action: { label: '查看', run: () => set({ leftPanel: 'prompts' }) } })
-    } catch (e) { get().showToast(`收藏失败：${(e as Error).message}`, { tone: 'error' }) }
+      return true
+    } catch (e) { get().showToast(`收藏失败：${(e as Error).message}`, { tone: 'error' }); return false }
   },
-  applyPrompt(text) {
+  applyPrompt(text, join = 'phrase') {
     const { nodes, edges } = get()
     const sel = nodes.filter((n) => n.selected && PROMPT_TYPES.has(n.type ?? ''))
     if (sel.length !== 1) return undefined
@@ -851,7 +852,8 @@ export const useStore = create<State>((set, get) => ({
       n = src
     }
     const cur = n.data.text?.trim() ?? ''
-    get().setNodeData(n.id, { text: cur ? `${cur.replace(/[，,。.\s]+$/, '')}，${text}` : text })
+    const merged = join === 'paragraph' ? `${cur}\n\n${text}` : `${cur.replace(/[，,。.\s]+$/, '')}，${text}`
+    get().setNodeData(n.id, { text: cur ? merged : text })
     return { ok: true, where: n.data.label ?? NODE_TYPE_MAP[n.type ?? '']?.label ?? '节点' }
   },
   setLeftPanel: (p) => set({ leftPanel: p }),

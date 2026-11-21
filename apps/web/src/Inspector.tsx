@@ -1,3 +1,4 @@
+import { NodePromptButton } from './PromptPicker'
 import { useReactFlow } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
 import { Download, GitCompareArrows, Info, Layers, LayoutGrid, MousePointerClick, Tags, PanelRightClose, Play, RefreshCw, Subtitles, TriangleExclamationPoint } from 'lucide-react'
@@ -399,7 +400,9 @@ export function Inspector({ onClose }: { onClose: () => void }) {
         {def.category !== 'input' && <BatchSection id={node.id} params={node.data.params} />}
 
         {HAS_PARAMS.has(def.type) && (
-          <section className="insp-sec"><h3>参数</h3><Params node={node} /></section>
+          <section className="insp-sec"><h3>参数</h3>
+            {(node.type === 'image-gen' || node.type === 'video-gen' || node.type === 'director') && <NodePromptButton key={node.id} target={node.type} />}
+            <Params node={node} /></section>
         )}
 
         {RUNNABLE.has(def.type) && (
