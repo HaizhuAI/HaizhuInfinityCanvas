@@ -190,6 +190,7 @@ export function PromptLibrary() {
       <div className="lscroll">
         <section className="pk-entry">
           <div className="pk-line"><strong>创作模板</strong><button type="button" className="btn xs" onClick={() => setPicker({ query: q })}>浏览全部 {CREATIVE_PROMPTS.length} 条</button></div>
+          {!query && <button type="button" className="pk-hit" onClick={() => setPicker({ query: '本期帖子' })}>本期帖子精选 <small>原文与创作改编</small></button>}
           {query ? <>{matches.slice(0, 5).map(c => <button type="button" key={c.id} className="pk-hit" onClick={() => setPicker({ id: c.id, query: q })}>{c.title}<small>{c.category}</small></button>)}
             {matches.length > 5 && <button type="button" className="btn xs" onClick={() => setPicker({ query: q })}>查看全部 {matches.length} 个匹配模板</button>}
             {!matches.length && <p className="muted">没有匹配的创作模板</p>}</> :

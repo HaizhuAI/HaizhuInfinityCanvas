@@ -1,8 +1,27 @@
 import { describe, expect, it } from 'vitest'
+import { CREATOR_POSTS } from '../src/promptCollections/creatorSources'
 import { ASPECT_RATIOS, checkConnection } from '@hzc/core'
 import { CREATIVE_PROMPTS as cards, makePromptPair, matchPrompt, promptFields, renderPrompt } from '../src/creativePrompts'
 
 describe('offline prompt collection', () => {
+  it('covers all thirteen recommendations and distinguishes licensed originals from editorial adaptations', () => {
+    const sourced = cards.filter(c => c.origin)
+    expect(sourced).toHaveLength(95)
+    expect(new Set(sourced.map(c => c.origin!.post))).toEqual(new Set(Object.values(CREATOR_POSTS)))
+    const licensed = sourced.filter(c => c.origin!.original)
+    expect(licensed).toHaveLength(47)
+    expect(licensed.filter(c => c.origin!.credit?.includes('NanmiCoder'))).toHaveLength(39)
+    for (const c of licensed) {
+      expect(c.origin!.original!.trim().length).toBeGreaterThan(20)
+      expect(c.origin!.upstream).toMatch(/^https:\/\/github\.com\/[^/]+\/[^/]+\/blob\/[0-9a-f]{40}\//)
+      expect(c.origin!.original).not.toMatch(/\{\{/)
+    }
+    for (const c of sourced) {
+      expect(matchPrompt(c, '@' + c.origin!.via)).toBe(true)
+      expect(['director','llm','image-gen','video-gen']).toContain(c.target)
+    }
+    expect(cards.filter(c => c.category === '官网设计')).toHaveLength(6)
+  })
   it('keeps IDs, titles and authored prompt bodies distinct; every field renders a usable default', () => {
     for (const prop of ['id','title','body'] as const) expect(new Set(cards.map(c => c[prop])).size).toBe(cards.length)
     for (const c of cards) {

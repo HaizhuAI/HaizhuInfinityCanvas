@@ -87,7 +87,18 @@ export function PromptPicker({ start, close, applyLabel, canApply = true, apply,
         {active.textToVideoBody && <label className="pk-video-mode">视频提示词写法 <select aria-label="视频提示词写法" value={pureVideo ? 'text' : 'first'} onChange={e => { setTextMode(e.target.value === 'text'); setMessage('') }}>
           <option value="first">已有首帧 · 描述运动</option><option value="text">纯文字 · 场景与运动</option>
         </select></label>}
-        <div className="pk-meta">海柱原创模板 · 字段留空使用示例，可填入画布上的 @角色名。</div>
+        {active.origin ? <div className="pk-origin">
+          <div>{active.origin.original ? `${active.origin.credit} · MIT 授权范例` : '海柱按公开帖子编写'}
+            {active.origin.section && <span> · {active.origin.section}</span>}</div>
+          <a href={active.origin.post} target="_blank" rel="noreferrer">推荐帖 @{active.origin.via}</a>
+          {active.origin.upstream && <a href={active.origin.upstream} target="_blank" rel="noreferrer">{active.origin.original ? '查看上游文件' : '查看原教程 / 案例'}</a>}
+          {active.origin.original && <a href="/licenses/creator-prompts.txt" target="_blank" rel="noreferrer">MIT 许可</a>}
+          {active.origin.original && <details><summary>查看上游原文</summary>
+            <pre data-testid="pk-original">{active.origin.original}</pre>
+            <button type="button" className="btn xs" onClick={() => { editFull(active.origin!.original); setMessage('已载入上游原文，可复制、编辑或加入画布。') }}>使用上游原文</button>
+          </details>}
+        </div> : <div className="pk-meta">海柱原创模板</div>}
+        <div className="pk-meta">字段留空使用示例，可填入画布上的 @角色名。</div>
         <div className="pk-fields">{promptFields(active).map(([key, fallback]) => <label key={key}>{key}
           <input value={draft?.fields[key] ?? fallback} placeholder={fallback} maxLength={500} disabled={custom !== undefined} onChange={e => modify({ fields: { ...draft?.fields, [key]: e.target.value } })} />
         </label>)}</div>

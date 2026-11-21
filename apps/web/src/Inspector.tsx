@@ -401,7 +401,7 @@ export function Inspector({ onClose }: { onClose: () => void }) {
 
         {HAS_PARAMS.has(def.type) && (
           <section className="insp-sec"><h3>参数</h3>
-            {(node.type === 'image-gen' || node.type === 'video-gen' || node.type === 'director') && <NodePromptButton key={node.id} target={node.type} />}
+            {(node.type === 'image-gen' || node.type === 'video-gen' || node.type === 'director' || node.type === 'llm') && <NodePromptButton key={node.id} target={node.type} />}
             <Params node={node} /></section>
         )}
 

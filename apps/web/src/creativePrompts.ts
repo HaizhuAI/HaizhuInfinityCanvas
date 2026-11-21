@@ -1,20 +1,24 @@
-/** Offline editorial collection. All prompt text is written for Haizhu; links describe the method, not authorship. */
+/** Offline collection of Haizhu templates and explicitly attributed upstream prompt text. */
+import licensedPosts from './promptCollections/licensed-post-prompts.json'
+import editorialPosts from './promptCollections/creator-posts.json'
+import { CREATOR_POSTS, type PromptOrigin } from './promptCollections/creatorSources'
 import comicScenes from './promptCollections/comic-scenes.json'
 import comicDirectors from './promptCollections/comic-direction.json'
 import cinemaScenes from './promptCollections/cinema-scenes.json'
 import visualScenes from './promptCollections/visual-scenes.json'
 import type { ProjectGraph } from '@hzc/core'
 
-export const PROMPT_CATEGORIES = ['漫剧导演', '漫剧画稿', '漫剧动态', 'Muse 电影剧照', 'Muse 电影镜头', '视觉实验', '动态实验', '导演分镜', '人物创建', '动作表演', '光线与滤镜', '生图构图', '视频与运镜', '参考图编辑', '电商与封面'] as const
+export const PROMPT_CATEGORIES = ['授权风格与范例', '实用修图与图解', '短剧与萌宠制作', '动效与内容制作', '官网设计', '漫剧导演', '漫剧画稿', '漫剧动态', 'Muse 电影剧照', 'Muse 电影镜头', '视觉实验', '动态实验', '导演分镜', '人物创建', '动作表演', '光线与滤镜', '生图构图', '视频与运镜', '参考图编辑', '电商与封面'] as const
 export type PromptCategory = typeof PROMPT_CATEGORIES[number]
-export type PromptTarget = 'director' | 'image-gen' | 'video-gen'
-export const TARGET_NAMES: Record<PromptTarget, string> = { director: '导演', 'image-gen': '生图', 'video-gen': '视频' }
+export type PromptTarget = 'director' | 'image-gen' | 'video-gen' | 'llm'
+export const TARGET_NAMES: Record<PromptTarget, string> = { director: '导演', 'image-gen': '生图', 'video-gen': '视频', llm: '文本模型' }
 export interface CreativePrompt {
   id: string; category: PromptCategory; target: PromptTarget; title: string; brief: string; tags: string; body: string
   aspect?: string; shots?: number; reference?: 'image' | 'first' | 'both'
   companionId?: string
   textToVideoBody?: string
   directorSkill?: string
+  origin?: PromptOrigin
 }
 type Settings = Pick<CreativePrompt, 'aspect' | 'shots' | 'reference'>
 function group(category: PromptCategory, target: PromptTarget) {
@@ -43,6 +47,19 @@ function sceneCards(scenes: ScenePair[], prefix: string, art: PromptCategory, mo
 }
 
 export const CREATIVE_PROMPTS = [
+  ...licensedPosts.map((s): CreativePrompt => ({
+    id: s.id, title: s.title, brief: s.brief, tags: s.tags, body: s.body, category: '授权风格与范例', target: 'image-gen',
+    ...(s.reference === 'image' ? { reference: 'image' } : {}),
+    origin: { via: s.via, post: CREATOR_POSTS[s.via]!, upstream: s.source, credit: s.credit, original: s.original },
+  })),
+  ...editorialPosts.map((s): CreativePrompt => ({
+    id: s.id, title: s.title, brief: s.brief, body: s.body, category: s.category as PromptCategory, target: s.target as PromptTarget,
+    tags: s.section, aspect: s.aspect, shots: s.shots, reference: s.reference as CreativePrompt['reference'],
+    origin: { via: s.via, post: CREATOR_POSTS[s.via]!, section: s.section,
+      ...(s.via === 'joshesye' ? { upstream: 'https://x.com/joshesye/status/2026285812539908290' } :
+        s.via === 'flxrnc' ? { upstream: 'https://x.com/flxrnc/status/2120207374250049675' } :
+        s.via === 'i_am_oil_oil' ? { upstream: 'https://ui.oiloil.org/art-landing/' } : {}) },
+  })),
   ...comicDirectors.map((s): CreativePrompt => ({ ...s, category: '漫剧导演', target: 'director', directorSkill: 'motion-comic-storyboard' })),
   ...sceneCards(comicScenes, 'comic', '漫剧画稿', '漫剧动态', '漫剧 动态漫画 国漫 motion comic'),
   ...sceneCards(cinemaScenes, 'muse', 'Muse 电影剧照', 'Muse 电影镜头', 'Muse 电影氛围感 真实感 写实 真人 电影感 cinematic realism'),
@@ -112,7 +129,8 @@ export function renderPrompt(prompt: CreativePrompt, values: Record<string, stri
   return prompt.body.replace(slots, (_, name: string, fallback: string) => values[name]?.trim() || fallback)
 }
 export function matchPrompt(prompt: CreativePrompt, query: string): boolean {
-  const text = [prompt.category, prompt.title, prompt.brief, prompt.tags, prompt.body, TARGET_NAMES[prompt.target], prompt.aspect ?? ''].join(' ').toLowerCase()
+  const text = [prompt.category, prompt.title, prompt.brief, prompt.tags, prompt.body, TARGET_NAMES[prompt.target], prompt.aspect,
+    prompt.origin && `本期帖子 @${prompt.origin.via} ${prompt.origin.credit ?? ''} ${prompt.origin.original ? 'MIT 授权原文' : '海柱按帖编写'}`].join(' ').toLowerCase()
   return query.trim().toLowerCase().split(/\s+/).every(token => text.includes(token))
 }
 
