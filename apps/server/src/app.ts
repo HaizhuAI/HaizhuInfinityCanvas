@@ -33,7 +33,7 @@ import { installPluginRoutes } from './pluginRoutes'
 import { installWorkbenchRoutes } from './workbench'
 import type { HandlerCtx } from './handlers'
 
-export const APP_VERSION = '1.0.0-rc.30'
+export const APP_VERSION = '1.0.0-rc.31'
 
 export interface AppOptions {
   /** single-user mode (desktop app, one WebUI): the one workspace. Absent in accounts mode. */

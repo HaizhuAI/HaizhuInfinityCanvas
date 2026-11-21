@@ -931,7 +931,7 @@ function AboutPane() {
     <div className="form">
       <div>
         <h3>Haizhu Infinity Canvas</h3>
-        <div className="muted">面向图像与视频创作者的无限画布。当前版本 v{sys?.version ?? '1.0.0-rc.30'}。</div>
+        <div className="muted">面向图像与视频创作者的无限画布。当前版本 v{sys?.version ?? '1.0.0-rc.31'}。</div>
       </div>
       <div className="field"><span>诊断包（反馈问题时附上）</span>
         <div className="status-line">

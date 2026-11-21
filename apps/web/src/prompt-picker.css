@@ -30,6 +30,10 @@
 .pk-line { justify-content: space-between; }
 .pk-body .pk-preview, .pk-editor { border: 1px solid var(--line-2); background: var(--surface); border-radius: var(--r-sm); padding: 12px; margin: 6px 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; color: var(--text); }
 .pk-editor { width: 100%; resize: none; }
+.pk-pair { border-top: 1px solid var(--line-2); padding-top: 10px; }
+.pk-pair summary { cursor: pointer; color: var(--text-2); }
+.pk-video-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.pk-video-mode select { width: auto; }
 .pk-actions { justify-content: space-between; flex-wrap: wrap; border-top: 1px solid var(--line-2); }
 .pk-utility, .pk-submit { flex-wrap: wrap; }
 .pk-status { width: 100%; color: var(--muted); font-size: 12px; }

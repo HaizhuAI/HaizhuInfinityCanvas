@@ -4,6 +4,10 @@ Release notes in English. The Chinese notes are in [CHANGELOG.md](./CHANGELOG.md
 
 From 1.0.0-rc.9 on, every entry is a full translation of the Chinese one. Earlier versions are summarised under [Earlier versions](#earlier-versions-summary).
 
+## [1.0.0-rc.31] — 2026-11-21
+
+Adds 120 authored prompts for a total of 168: 16 motion-comic storyboards, 24 comic scene pairs, 20 cinematic realism pairs and 8 visual studies. Build a linked still and video from shared fields; comic scripts select the motion-comic director.
+
 ## [1.0.0-rc.30] — 2026-11-21
 
 Added 48 offline, editable prompt templates in eight creative categories, with parameter editing, full-text customization, favorites and canvas insertion. Image and video workbenches share the same catalog. Two wired examples demonstrate character continuity and product motion.

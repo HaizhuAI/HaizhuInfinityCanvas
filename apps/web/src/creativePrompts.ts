@@ -1,11 +1,20 @@
 /** Offline editorial collection. All prompt text is written for Haizhu; links describe the method, not authorship. */
-export const PROMPT_CATEGORIES = ['导演分镜', '人物创建', '动作表演', '光线与滤镜', '生图构图', '视频与运镜', '参考图编辑', '电商与封面'] as const
+import comicScenes from './promptCollections/comic-scenes.json'
+import comicDirectors from './promptCollections/comic-direction.json'
+import cinemaScenes from './promptCollections/cinema-scenes.json'
+import visualScenes from './promptCollections/visual-scenes.json'
+import type { ProjectGraph } from '@hzc/core'
+
+export const PROMPT_CATEGORIES = ['漫剧导演', '漫剧画稿', '漫剧动态', 'Muse 电影剧照', 'Muse 电影镜头', '视觉实验', '动态实验', '导演分镜', '人物创建', '动作表演', '光线与滤镜', '生图构图', '视频与运镜', '参考图编辑', '电商与封面'] as const
 export type PromptCategory = typeof PROMPT_CATEGORIES[number]
 export type PromptTarget = 'director' | 'image-gen' | 'video-gen'
 export const TARGET_NAMES: Record<PromptTarget, string> = { director: '导演', 'image-gen': '生图', 'video-gen': '视频' }
 export interface CreativePrompt {
   id: string; category: PromptCategory; target: PromptTarget; title: string; brief: string; tags: string; body: string
   aspect?: string; shots?: number; reference?: 'image' | 'first' | 'both'
+  companionId?: string
+  textToVideoBody?: string
+  directorSkill?: string
 }
 type Settings = Pick<CreativePrompt, 'aspect' | 'shots' | 'reference'>
 function group(category: PromptCategory, target: PromptTarget) {
@@ -17,7 +26,27 @@ const act = group('动作表演', 'video-gen'), light = group('光线与滤镜',
 const image = group('生图构图', 'image-gen'), video = group('视频与运镜', 'video-gen')
 const edit = group('参考图编辑', 'image-gen'), sell = group('电商与封面', 'image-gen')
 
+interface ScenePair {
+  id: string; title: string; tags: string; aspect: string; brief: string; scene: string; frame: string; motion: string
+}
+function sceneCards(scenes: ScenePair[], prefix: string, art: PromptCategory, movie: PromptCategory, style: string): CreativePrompt[] {
+  return scenes.flatMap(s => {
+    const frame = prefix + '-' + s.id + '-frame', motion = prefix + '-' + s.id + '-motion'
+    const common = { aspect: s.aspect, brief: s.brief, tags: style + ' ' + s.tags }
+    return [
+      { ...common, id: frame, companionId: motion, title: s.title + ' · 首帧', target: 'image-gen', category: art, body: s.scene + '\n' + s.frame },
+      { ...common, id: motion, companionId: frame, title: s.title + ' · 动态镜头', target: 'video-gen', category: movie, reference: 'first',
+        body: s.scene + '\n沿用首帧的构图、光向与主体外观。' + s.motion,
+        textToVideoBody: s.scene + '\n镜头起始画面：' + s.frame + '\n在这个连续镜头内：' + s.motion },
+    ]
+  })
+}
+
 export const CREATIVE_PROMPTS = [
+  ...comicDirectors.map((s): CreativePrompt => ({ ...s, category: '漫剧导演', target: 'director', directorSkill: 'motion-comic-storyboard' })),
+  ...sceneCards(comicScenes, 'comic', '漫剧画稿', '漫剧动态', '漫剧 动态漫画 国漫 motion comic'),
+  ...sceneCards(cinemaScenes, 'muse', 'Muse 电影剧照', 'Muse 电影镜头', 'Muse 电影氛围感 真实感 写实 真人 电影感 cinematic realism'),
+  ...sceneCards(visualScenes, 'visual', '视觉实验', '动态实验', '生图 视频 材质 视觉实验'),
   direct('three-beat', '三镜悬念短剧', '把一个线索拆成建立场景、发现异常、人物反应。', '短剧 三幕 双人 连续性 故事板 storyboard', '围绕「{{事件|闭馆后的钟表店里，有一只停摆的钟重新响了}}」为{{角色|年轻修表师}}设计三镜短剧。第一镜交代人物、门和钟的相对位置；第二镜让一处可见细节引发疑问；第三镜只拍人物决定如何回应。每镜写景别、动作、起止姿态、环境声和可用首帧。保持视线轴、衣着和道具位置连续，把最关键的信息留给画面。', { shots: 3, aspect: '16:9' }),
   direct('product-proof', '一镜一证的产品短片', '把卖点变成镜头里能看清的验证动作。', '产品 商业 广告 卖点 竖屏', '为{{商品|折叠阅读灯}}制作四镜竖屏分镜，唯一要证明的卖点是{{卖点|单手能展开灯臂}}。先用实际使用场景提出问题，再给产品一个可识别的完整轮廓，第三镜连续拍下验证动作，最后回到使用结果。逐镜写静态首帧、运动、旁白和时间；沿用同一产品比例、接口和颜色，数字参数只用提供的信息。', { shots: 4, aspect: '9:16' }),
   direct('dialogue-axis', '双人对白正反打', '固定两人的站位、视线和接话节奏。', '轴线 对白 过肩 剧情 双人', '两人在{{场景|末班渡轮的候船室}}谈论{{分歧|一封是否该送出的信}}。安排四镜：双人建立镜头、甲肩后看乙、乙肩后看甲、手与信封的插入特写。先明确谁在画面左侧、谁在右侧。每次切换保持轴线和光源方向。每镜写一句潜台词、一个可见动作和一个剪切点。', { shots: 4, aspect: '16:9' }),
@@ -85,4 +114,14 @@ export function renderPrompt(prompt: CreativePrompt, values: Record<string, stri
 export function matchPrompt(prompt: CreativePrompt, query: string): boolean {
   const text = [prompt.category, prompt.title, prompt.brief, prompt.tags, prompt.body, TARGET_NAMES[prompt.target], prompt.aspect ?? ''].join(' ').toLowerCase()
   return query.trim().toLowerCase().split(/\s+/).every(token => text.includes(token))
+}
+
+/** Snapshot both reviewed prompts as a normal canvas graph; model choice and execution stay with the canvas. */
+export function makePromptPair(frame: CreativePrompt, stillText: string, motion: CreativePrompt, motionText: string, uid: () => string): ProjectGraph {
+  if (frame.target !== 'image-gen' || motion.target !== 'video-gen' || frame.companionId !== motion.id || motion.companionId !== frame.id || !stillText.trim() || !motionText.trim()) throw new Error('配套模板或提示词不完整')
+  const a = 'n_' + uid(), b = 'n_' + uid()
+  return { version: 1, nodes: [
+    { id: a, type: 'image-gen', position: { x: 0, y: 0 }, data: { label: frame.title, text: stillText, params: { aspect_ratio: frame.aspect } } },
+    { id: b, type: 'video-gen', position: { x: 420, y: 0 }, data: { label: motion.title, text: motionText, params: { aspect_ratio: motion.aspect } } },
+  ], edges: [{ id: 'e_' + uid(), source: a, sourceHandle: 'out', target: b, targetHandle: 'first' }] }
 }
