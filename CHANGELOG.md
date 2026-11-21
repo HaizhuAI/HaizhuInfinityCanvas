@@ -2,6 +2,10 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.0.0-rc.29] — 2026-11-21（候选版）
+
+新增关键词产品短片模板、六种可编辑镜头配方，以及从视频反推分镜创建原片剪辑的入口。可合成一条或逐镜导出，支持竖屏留边。调整时间线顺序后，每镜字幕与对应配音同步重排。剪辑工程复用同一原片文件。
+
 ## [1.0.0-rc.28] — 2026-11-18（候选版）
 
 基于对 6 个开源画布与插件项目（`LZ1226-OSS/infinite`、`zhongerxin/cowart`、`raph651/open-source-canvas`、`WaterDJiang/wtt-dsh-plugin`、`zaylora/video-canvas`、`shijue-aid/aid-studio`）的逐仓源码级调研与净室对比（零代码复制，完整合规登记见 `docs/00-research/09-six-oss-canvases-and-plugins.md` 与 `THIRD_PARTY_NOTICES.md`），全面打通第三方协议插件生态、ComfyUI 本机工作流引擎与社区全格式 Skill 接入，并修复多处潜在运行时缺陷。

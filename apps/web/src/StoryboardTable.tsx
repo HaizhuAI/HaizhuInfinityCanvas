@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Copy, LayoutGrid, Plus, Save, Trash, X } from 'lucide-react'
-import type { Shot } from '@hzc/core'
+import { findFreeSpot, sourceCutGraph, type Shot } from '@hzc/core'
+import { applyShotRecipe, SHOT_RECIPES } from './shotRecipes'
 import { assetUrl } from './api'
 import { enterOverlay } from './motion'
 import { useStore, uid } from './store'
@@ -44,6 +45,13 @@ function Editor({ nodeId }: { nodeId: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const total = useMemo(() => rows.reduce((t, r) => t + (Number(r.duration) || 0), 0), [rows])
   const keyframes = rows.some((r) => r.keyframe)
+  const [recipeIndex, setRecipeIndex] = useState(0)
+  const [cutMode, setCutMode] = useState<'sequence' | 'individual'>('sequence')
+  const [vertical, setVertical] = useState(false)
+  const chosen = rows.filter(r => selected.has(r.key))
+  const suggested = rows.filter(r => r.highlight && r.sourceClip)
+  const canCut = chosen.length > 0 && chosen.every(r => r.sourceClip)
+  const recipe = SHOT_RECIPES[recipeIndex]!
 
   const change = (fn: (rs: Row[]) => Row[]) => { setRows((rs) => fn(rs)); setDirty(true) }
   const setCell = (key: string, col: Col, v: string) => change((rs) => rs.map((r) => (r.key === key ? { ...r, [col]: col === 'duration' ? Math.min(60, Math.max(1, Math.round(Number(v)) || 1)) : v } : r)))
@@ -65,6 +73,26 @@ function Editor({ nodeId }: { nodeId: string }) {
     const ids = expand(nodeId, only.length ? only : undefined)
     close(null)
     if (ids.length) { showNodes(ids); showToast(`已展开 ${only.length || rows.length} 个镜头到画布`) }
+  }
+
+  async function makeCut() {
+    if (!canCut || busy || running) return
+    const projectId = useStore.getState().projectId
+    if (dirty && !(await persist())) return
+    const st = useStore.getState()
+    if (st.projectId !== projectId || st.storyboardEdit?.nodeId !== nodeId) return
+    const node = st.nodes.find(n => n.id === nodeId)
+    if (!node) return
+    try {
+      const graph = sourceCutGraph(chosen, title, cutMode, vertical, () => 'n_' + uid())
+      const height = Math.max(...graph.nodes.map(n => n.position.y)) + 460
+      const at = findFreeSpot(st.nodes, { x: node.position.x + 410, y: node.position.y }, { w: 1130, h: height })
+      st.insertGraph(graph.nodes.map(n => ({ ...n, position: { x: at.x + n.position.x, y: at.y + n.position.y } })), graph.edges)
+      close(null)
+      const outputs = graph.nodes.filter(n => n.type === 'export')
+      showNodes(outputs.map(n => n.id))
+      showToast(`已创建 ${outputs.length} 个导出节点，可在时间线微调后运行`)
+    } catch (e) { showToast((e as Error).message) }
   }
 
   useEffect(() => { enterOverlay(ref.current) }, [])
@@ -112,7 +140,10 @@ function Editor({ nodeId }: { nodeId: string }) {
                   <td className="sbt-check"><input type="checkbox" className="box" checked={selected.has(r.key)} aria-label={`选择镜头 ${i + 1}`}
                     onChange={() => setSelected((s) => { const n = new Set(s); if (n.has(r.key)) n.delete(r.key); else n.add(r.key); return n })} /></td>
                   <td className="sbt-no">{i + 1}</td>
-                  {keyframes && <td>{r.keyframe ? <img className="sbt-kf" src={assetUrl(r.keyframe.assetId)} alt="" /> : null}</td>}
+                  {keyframes && <td>{r.keyframe && <img className="sbt-kf" src={assetUrl(r.keyframe.assetId)} alt="" />}
+                    {r.sourceClip && <small className="muted">{r.sourceClip.in.toFixed(2)}–{r.sourceClip.out.toFixed(2)} 秒</small>}
+                    {r.highlight && <div className="sbt-reason">推荐 · {r.highlight}</div>}
+                  </td>}
                   {shown.map((c) => (
                     <td key={c.id} className={c.wide ? 'wide' : c.id === 'duration' ? 'narrow' : ''}>
                       {c.id === 'duration'
@@ -132,11 +163,29 @@ function Editor({ nodeId }: { nodeId: string }) {
           </table>
         </div>
         <div className="sbt-foot">
+          <details className="sbt-tools">
+            <summary>镜头配方{keyframes ? '与原片剪辑' : ''}</summary>
+            <div className="sbt-tool-row">
+              <label htmlFor="sbt-recipe">镜头配方</label>
+              <select id="sbt-recipe" value={recipeIndex} onChange={e => setRecipeIndex(Number(e.target.value))}>{SHOT_RECIPES.map((r, i) => <option key={r.name} value={i}>{r.name}</option>)}</select>
+              <span className="muted">{recipe.camera} · {recipe.motion}</span>
+              <button className="btn sm" type="button" disabled={!chosen.length || busy || running} title="更新景别与运镜，并把指导追加到两种提示词"
+                onClick={() => change(rs => rs.map(r => selected.has(r.key) ? applyShotRecipe(r, recipe) : r))}>应用到勾选镜头</button>
+            </div>
+            {keyframes && <div className="sbt-tool-row">
+              {suggested.length > 0 && <button type="button" className="btn sm" onClick={() => setSelected(new Set(suggested.map(r => r.key)))}>勾选推荐镜头（{suggested.length}）</button>}
+              <label htmlFor="sbt-cut-mode">原片剪辑</label>
+              <select id="sbt-cut-mode" value={cutMode} onChange={e => setCutMode(e.target.value as typeof cutMode)}><option value="sequence">按表格顺序合成一条</option><option value="individual">每个镜头单独成片</option></select>
+              <label><input type="checkbox" checked={vertical} onChange={e => setVertical(e.target.checked)} /> 9:16 留边</label>
+              <button type="button" className="btn sm" disabled={!canCut || busy || running} onClick={() => void makeCut()} data-testid="sb-source-cut">创建原片剪辑</button>
+              {!rows.some(r => r.sourceClip) && <span className="muted">旧分镜需重新运行视频反推以记录原片时间码。</span>}
+            </div>}
+          </details>
           <button type="button" className="btn sm" onClick={() => change((rs) => [...rs, blank()])} data-testid="sb-add"><Plus />添加镜头</button>
           <span className="sbt-spacer" />
-          <span className="muted">{selected.size ? `已选 ${selected.size} 个镜头` : '不选则全部展开'}</span>
+          <span className="muted">{chosen.length ? `已选 ${chosen.length} 个镜头` : '不选则全部展开'}</span>
           <button type="button" className="btn sm" disabled={busy || running || !dirty} onClick={() => void persist().then((ok) => ok && showToast('分镜已保存，成为这个节点的新版本'))} data-testid="sb-save"><Save />保存</button>
-          <button type="button" className="btn sm primary" disabled={busy || running} onClick={() => void expandSelected()} data-testid="sb-expand"><LayoutGrid />{selected.size ? '展开选中的镜头' : '展开全部镜头'}</button>
+          <button type="button" className="btn sm primary" disabled={busy || running} onClick={() => void expandSelected()} data-testid="sb-expand"><LayoutGrid />{chosen.length ? '展开选中的镜头' : '展开全部镜头'}</button>
         </div>
       </div>
     </div>

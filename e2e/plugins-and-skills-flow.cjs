@@ -202,8 +202,8 @@ function startServer(entry, dataDir, port, extraEnv = {}) {
   try {
     const openHealth = await openSrv.waitReady()
     const comHealth = await comSrv.waitReady()
-    assert.equal(openHealth.version, '1.0.0-rc.28')
-    assert.equal(comHealth.version, '1.0.0-rc.28')
+    assert.equal(openHealth.version, require('../package.json').version)
+    assert.equal(comHealth.version, require('../package.json').version)
 
     // Prepare a raw ComfyUI workflow JSON and a multi-skill ZIP archive
     const comfyWfFile = path.join(tmp, 'my-anime-comfy-api.json')

@@ -55,7 +55,7 @@ export function buildSrt(lines: string[], clipDurations: number[]): string {
     const step = total / Math.max(1, lines.length)
     lines.forEach((t, i) => { if (t.trim()) cues.push({ a: i * step, b: (i + 1) * step, t: t.trim() }) })
   }
-  return cues.map((c, i) => `${i + 1}\n${srtTime(c.a)} --> ${srtTime(Math.max(c.a + 0.5, c.b - 0.05))}\n${c.t}\n`).join('\n')
+  return cues.map((c, i) => `${i + 1}\n${srtTime(c.a)} --> ${srtTime(Math.min(c.b, Math.max(c.a + 0.5, c.b - 0.05)))}\n${c.t}\n`).join('\n')
 }
 
 /**
@@ -92,15 +92,16 @@ export async function exportFilm(o: ExportOptions): Promise<{ bytes: Buffer; srt
     // every -i must come before the output options (-map, codecs, …)
     const srt = o.subtitles.some((s) => s.trim()) ? buildSrt(o.subtitles, durs) : ''
     const args: string[] = ['-hide_banner', '-nostats', '-y']
-    for (const c of o.clips) args.push('-i', c.file)
+    for (const [i, c] of o.clips.entries()) {
+      if (spans[i]!.start > 0) args.push('-ss', spans[i]!.start.toFixed(3))
+      args.push('-t', durs[i]!.toFixed(3), '-i', c.file)
+    }
     for (const v of o.voices) args.push('-i', v)
     if (srt) { const srtFile = join(dir, 'subs.srt'); writeFileSync(srtFile, srt); args.push('-i', srtFile) }
     const f: string[] = []
     o.clips.forEach((_, i) => {
-      const cut = spans[i]!.start > 0 ? `trim=start=${spans[i]!.start.toFixed(3)},setpts=PTS-STARTPTS,` : ''
-      const acut = spans[i]!.start > 0 ? `atrim=start=${spans[i]!.start.toFixed(3)},asetpts=PTS-STARTPTS,` : ''
-      f.push(`[${i}:v]${cut}scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps},format=yuv420p,trim=duration=${durs[i]!.toFixed(3)},setpts=PTS-STARTPTS[v${i}]`)
-      if (o.keepAudio !== 'drop' && infos[i]!.hasAudio) f.push(`[${i}:a]${acut}aresample=48000,aformat=channel_layouts=stereo,atrim=duration=${durs[i]!.toFixed(3)},asetpts=PTS-STARTPTS[a${i}]`)
+      f.push(`[${i}:v]scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps},format=yuv420p,trim=duration=${durs[i]!.toFixed(3)},setpts=PTS-STARTPTS[v${i}]`)
+      if (o.keepAudio !== 'drop' && infos[i]!.hasAudio) f.push(`[${i}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration=${durs[i]!.toFixed(3)},asetpts=PTS-STARTPTS[a${i}]`)
       else f.push(`aevalsrc=0:c=stereo:s=48000:d=${durs[i]!.toFixed(3)}[a${i}]`)
     })
     f.push(`${o.clips.map((_, i) => `[v${i}][a${i}]`).join('')}concat=n=${o.clips.length}:v=1:a=1[vout][abase]`)
@@ -240,14 +241,18 @@ const README = (title: string) => `\ufeff${title} — 剪辑工程（由 Haizhu 
 export function editorPackage(t: Timeline, title: string): Buffer {
   const pad = (i: number) => String(i + 1).padStart(2, '0')
   const ext = (f: string) => extname(f).toLowerCase() || '.bin'
-  const clips = t.clips.map((c, i) => `clips/shot-${pad(i)}${ext(c.file)}`)
+  const mediaFiles = new Map<string, string>()
+  const clips = t.clips.map((c, i) => {
+    if (!mediaFiles.has(c.file)) mediaFiles.set(c.file, `clips/shot-${pad(i)}${ext(c.file)}`)
+    return mediaFiles.get(c.file)!
+  })
   const voices = t.voices.map((v, j) => `voice/voice-${pad(j)}${ext(v.file)}`)
   const root = 'haizhu-edit/'
   const entries: ZipInput[] = [
     { name: `${root}project.mlt`, data: Buffer.from(buildMlt(t, { clips, voices }, title)) },
     { name: `${root}README.txt`, data: Buffer.from(README(title)) },
     ...(t.srt ? [{ name: `${root}subtitles.srt`, data: Buffer.from(t.srt) }] : []),
-    ...t.clips.map((c, i) => ({ name: root + clips[i]!, data: () => readFileSync(c.file) })),
+    ...Array.from(mediaFiles, ([file, name]) => ({ name: root + name, data: () => readFileSync(file) })),
     ...t.voices.map((v, j) => ({ name: root + voices[j]!, data: () => readFileSync(v.file) })),
   ]
   return zipBuffer(entries)

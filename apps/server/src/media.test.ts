@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { ProjectGraph, RunEvent } from '@hzc/core'
+import { sourceCutGraph, sanitizeEditedStoryboard, type ProjectGraph, type RunEvent } from '@hzc/core'
 import { buildApp } from './app'
 import { AssetStore } from './assets'
 import { Store } from './db'
@@ -121,6 +121,30 @@ describe.skipIf(!HAS_FFMPEG)('FFmpeg + video prompt reverse', { timeout: 60_000 
       expect(content[0].text).toMatch(/英文书写/)
       expect(last.get('r').outputs.text[0].text).toContain('pure white frame')
       expect(progress).toEqual(expect.arrayContaining(['分析镜头切换…', '视觉模型解读镜头…']))
+      // Edit the cut order and remake duration. The editor must preserve the original frame-accurate
+      // ranges and must never accept an arbitrary asset or source time supplied by an edited row.
+      const clean = sanitizeEditedStoryboard({ shots: [sb.shots[2], sb.shots[0]].map(s => ({
+        ...s, dialogue: s.title, duration: 20, sourceClip: { assetId: 'foreign', in: 0, out: 99 },
+      })) }, sb.shots)
+      expect(clean.shots[0]!.sourceClip!.assetId).toBe(id)
+      let seq = 0
+      const cut = sourceCutGraph(clean.shots, '测试', 'sequence', true, () => 'cut' + ++seq)
+      const target = cut.nodes.find(n => n.type === 'export')!
+      target.data.params!.editProject = true
+      const result = await run(cut)
+      expect(result.end.status).toBe('done')
+      const outputs = result.last.get(target.id).outputs
+      const final = assets.get(outputs.out[0].assetId)!.file
+      const film = await probe(final)
+      expect([film.width, film.height]).toEqual([720, 1280])
+      expect(film.duration).toBeCloseTo(3, 0)
+      const pixel = (sec: string) => execFileSync('ffmpeg', ['-v', 'error', '-ss', sec, '-i', final, '-frames:v', '1', '-vf', 'crop=2:2:(iw-2)/2:(ih-2)/2,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])
+      expect(pixel('0.5')[0]).toBeGreaterThan(180) // red final scene first
+      expect(pixel('2.0')[0]).toBeLessThan(30) // black opening scene last
+      const zip = readZip(readFileSync(assets.get(outputs.project[0].assetId)!.file))
+      expect(zip.filter(e => e.name.includes('/clips/'))).toHaveLength(1)
+      const independent = sourceCutGraph(clean.shots, '', 'individual', false, () => 'cut' + ++seq)
+      expect(independent.nodes.filter(n => n.type === 'export')).toHaveLength(2)
     })
 
     it('honours maxShots', async () => {
@@ -268,15 +292,25 @@ describe.skipIf(!HAS_FFMPEG)('export node (FFmpeg)', { timeout: 60_000 }, () => 
         { id: 'r', type: 'video', position: { x: 0, y: 0 }, data: { assetId: red.id, mime: 'video/mp4' } },
         { id: 'b', type: 'video', position: { x: 0, y: 400 }, data: { assetId: blue.id, mime: 'video/mp4' } },
         // blue is lower on the canvas, but the timeline puts it first; both are trimmed
-        { id: 'x', type: 'export', position: { x: 700, y: 0 }, data: { params: { size: '640x360', fps: 25, order: ['b', 'r'], trims: { b: { in: 0.5, out: 1.5 }, r: { in: 0.4 } } } } },
+        { id: 'subs', type: 'text', position: { x: 0, y: 800 }, data: { text: 'red line\n' } },
+        { id: 'a1', type: 'audio', position: { x: 300, y: 0 }, data: { assetId: put('v1.wav', 'audio/wav').id, mime: 'audio/wav' } },
+        { id: 'a2', type: 'audio', position: { x: 300, y: 400 }, data: { assetId: put('v2.wav', 'audio/wav').id, mime: 'audio/wav' } },
+        { id: 'x', type: 'export', position: { x: 700, y: 0 }, data: { params: { editProject: true, size: '640x360', fps: 25, order: ['b', 'r'], trims: { b: { in: 0.5, out: 1.5 }, r: { in: 0.4 } } } } },
       ],
       edges: [
         { id: 'e1', source: 'r', sourceHandle: 'out', target: 'x', targetHandle: 'video' },
         { id: 'e2', source: 'b', sourceHandle: 'out', target: 'x', targetHandle: 'video' },
+        { id: 'es', source: 'subs', sourceHandle: 'out', target: 'x', targetHandle: 'subs' },
+        { id: 'ea1', source: 'a1', sourceHandle: 'out', target: 'x', targetHandle: 'audio' },
+        { id: 'ea2', source: 'a2', sourceHandle: 'out', target: 'x', targetHandle: 'audio' },
       ],
     }
     const { last } = await run(graph)
     expect(last.get('x').error).toBeUndefined()
+    expect(last.get('x').outputs.srt[0].text).toContain('00:00:01,000 --> 00:00:01,550\nred line')
+    const zip = readZip(readFileSync(assets.get(last.get('x').outputs.project[0].assetId)!.file))
+    const mlt = zip.find(e => e.name.endsWith('project.mlt'))!.data.toString()
+    expect(mlt).toMatch(/<playlist id="audio1">[^]*?<entry producer="voice1"[^]*?<entry producer="voice0"/)
     const file = assets.get(last.get('x').outputs.out[0].assetId)!.file
     expect(Number(probeJson(file).format.duration)).toBeCloseTo(1.6, 1) // 1 s of blue + 0.6 s of red
     const [r0, , b0] = pixel(file, 0.3)

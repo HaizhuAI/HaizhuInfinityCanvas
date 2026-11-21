@@ -437,6 +437,7 @@ export const HANDLERS: Record<string, Handler> = {
         throw new NodeError(`视觉模型没有返回有效的镜头表（${e.message}）。回复开头：${reply.slice(0, 160)}`)
       }
       // the video, not the model, is the source of truth for count, timing and keyframes
+      let highlightCount = 0
       const shots: Shot[] = segs.map((s, i) => {
         const m = parsed.shots[i]
         return {
@@ -450,6 +451,8 @@ export const HANDLERS: Record<string, Handler> = {
           videoPrompt: m?.videoPrompt || '',
           keyframe: frames[i],
           start: Math.round(s.start * 100) / 100,
+          sourceClip: { assetId: vid.assetId, mime: asset.mime, in: s.start, out: s.end },
+          ...(m?.highlight && highlightCount++ < 3 ? { highlight: m.highlight } : {}),
         }
       })
       const text = shotsPromptText(shots)
@@ -476,7 +479,8 @@ export const HANDLERS: Record<string, Handler> = {
     const file = (id: string) => { const a = ctx.assets.get(id); if (!a) throw new NodeError('有一个素材已不存在'); return a.file }
     const p = ctx.node.data.params ?? {}
     // keep blank lines: line i belongs to clip i, a blank line is a silent shot
-    const subs = valuesToText(ctx.inputs.subs).replace(/\s+$/, '').split('\n').map((l) => l.trim())
+    const lines = valuesToText(ctx.inputs.subs).split(/\r?\n/).map((l) => l.trim())
+    const subs = lines.length === wired.length ? perm.map(i => lines[i]!) : lines
     // match each voice to the clip in the same canvas row (nearest y within 240px)
     const g = ctx.graph
     const srcY = (handle: string) => g ? g.edges.filter((e) => e.target === ctx.node.id && e.targetHandle === handle)
@@ -484,7 +488,9 @@ export const HANDLERS: Record<string, Handler> = {
     const clipY = srcY('video'), voiceY = srcY('audio')
     const voices = valuesOfType(ctx.inputs.audio, 'audio')
     let voiceClip: number[] | undefined
-    if (clipY.length === clips.length && voiceY.length === voices.length && voices.length !== clips.length) {
+    if (voices.length === clips.length) {
+      voiceClip = wired.map((_, i) => perm.indexOf(i))
+    } else if (clipY.length === clips.length && voiceY.length === voices.length) {
       const m = voiceY.map((y) => { let best = -1, d = Infinity; clipY.forEach((cy, i) => { const dd = Math.abs(cy - y); if (dd < d) { d = dd; best = i } }); return d <= 240 ? best : -1 })
       // rows are in canvas order; the timeline may have moved the clips
       if (m.every((i) => i >= 0)) voiceClip = m.map((i) => perm.indexOf(i))

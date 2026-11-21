@@ -898,6 +898,12 @@ textarea.mono { font: 12px/1.55 var(--mono); }
 .sbt-head .muted, .sbt-foot .muted { font-size: 12.5px; }
 .sbt-title { font-weight: 600; font-size: 15px; min-width: 220px; }
 .sbt-spacer { flex: 1; }
+.sbt-tools { width: 100%; }
+.sbt-tools summary { cursor: pointer; font-size: 13px; }
+.sbt-tool-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.sbt-tool-row label { display: inline-flex; align-items: center; gap: 5px; }
+.sbt-tool-row select { width: auto; }
+.sbt-reason { font-size: 12px; max-width: 16em; color: var(--text-2); }
 .sbt-cols { display: flex; gap: 4px; flex-wrap: wrap; }
 .sbt-cols .pchip { height: 24px; padding: 0 8px; font-size: 11.5px; }
 .sbt-scroll { overflow: auto; }

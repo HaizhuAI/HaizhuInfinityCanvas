@@ -3,7 +3,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/server-open/Dockerfile
-    image: ghcr.io/haizhuai/haizhu-infinity-canvas:1.0.0-rc.28
+    image: ghcr.io/haizhuai/haizhu-infinity-canvas:1.0.0-rc.29
     ports:
       - "${PORT:-8787}:8787"
     environment:

@@ -4,6 +4,10 @@ Release notes in English. The Chinese notes are in [CHANGELOG.md](./CHANGELOG.md
 
 From 1.0.0-rc.9 on, every entry is a full translation of the Chinese one. Earlier versions are summarised under [Earlier versions](#earlier-versions-summary).
 
+## [1.0.0-rc.29] — 2026-11-21 (release candidate)
+
+Adds a keyword-to-product-video template, six editable shot recipes, and original-footage cuts from visual storyboard selections. Export a sequence or individual clips with optional portrait framing. Per-shot captions and voice tracks follow timeline order, and editor bundles store shared source footage once.
+
 ## [1.0.0-rc.28] — 2026-11-18 (release candidate)
 
 Following a deep clean-room audit and comparison of six open-source canvas and plugin repositories (`LZ1226-OSS/infinite`, `zhongerxin/cowart`, `raph651/open-source-canvas`, `WaterDJiang/wtt-dsh-plugin`, `zaylora/video-canvas`, and `shijue-aid/aid-studio` — zero code copied; see `docs/00-research/09-six-oss-canvases-and-plugins.md` and `THIRD_PARTY_NOTICES.md`), this release delivers a declarative third-party plugin ecosystem, full local/remote ComfyUI workflow execution, broad third-party Skill ingestion compatibility, built-in plugins & skills, and multiple runtime bug fixes.

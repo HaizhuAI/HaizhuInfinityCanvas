@@ -14,6 +14,23 @@ const id = (p: string) => `${p}_${Math.random().toString(36).slice(2, 8)}`
 /** Starter graphs offered on an empty canvas. Model nodes are left unbound on purpose. */
 export const TEMPLATES: Template[] = [
   {
+    id: 'keyword-product-short',
+    name: '关键词 → 产品短片',
+    description: '把商品、卖点和使用场景写成竖屏分镜，可在分镜表套用镜头配方，再展开配音、字幕与成片节点',
+    flow: ['text', 'director', 'video-gen', 'export'],
+    graph: () => {
+      const topic = id('txt'), director = id('dir')
+      return {
+        version: 1,
+        nodes: [
+          { id: topic, type: 'text', position: { x: 0, y: 40 }, data: { label: '产品与卖点', text: '折叠露营灯。受众：周末露营者。卖点：展开后可以挂在帐篷内。场景：从收纳袋取出、展开、挂起、夜间阅读。' } },
+          { id: director, type: 'director', position: { x: 380, y: 0 }, data: { label: '产品短片分镜', params: { skill: 'ecommerce-marketing-director', shots: 4, aspect_ratio: '9:16' } } },
+        ],
+        edges: [{ id: id('e'), source: topic, sourceHandle: 'out', target: director, targetHandle: 'in' }],
+      }
+    },
+  },
+  {
     id: 'text-to-video',
     featured: true,
     name: '文生图 → 图生视频',

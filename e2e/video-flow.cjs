@@ -17,6 +17,7 @@ function startMock() {
         const j = JSON.parse(body || '{}'); seen.push(j)
         const n = (j.messages?.at(-1)?.content ?? []).filter((c) => c.type === 'image_url').length
         const shots = Array.from({ length: n }, (_, i) => ({ title: ['黑场开场', '白光', '红色收尾'][i] ?? `镜头${i + 1}`, visual: `第 ${i + 1} 个纯色画面`, camera: '固定机位', image_prompt: `solid color frame ${i + 1}, cinematic`, video_prompt: '缓慢推近' }))
+        if (shots[1]) shots[1].highlight = '明亮主体与前后镜头形成反差'
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ title: '三色短片', shots }) } }] }))
       })
@@ -119,6 +120,18 @@ const api = async (m, u, b) => (await fetch(BASE + u, { method: m, headers: { 'c
   await page.waitForSelector('[data-testid="node-video"] video', { timeout: 15000 })
   console.log(`6 .hzc round trip (${(bundle.length / 1024).toFixed(0)} KB): source clip and finished film come back in the imported canvas`)
 
+  await page.getByTestId('node-video-reverse').getByTestId('edit-storyboard').click()
+  await page.locator('.sbt-tools summary').click()
+  await page.getByRole('button', { name: '勾选推荐镜头（1）' }).click()
+  await page.getByTestId('sb-source-cut').click()
+  await page.getByTestId('storyboard-table').waitFor({ state: 'detached' })
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="node-export"]').length === 2)
+  await page.waitForSelector('[data-testid="save-state"]:has-text("已保存")')
+  const copy = (await api('GET', '/api/projects')).find(p => p.name.endsWith('（导入）'))
+  const added = (await api('GET', '/api/projects/' + copy.id)).graph.nodes.find(n => n.data.label?.startsWith('原片剪辑'))
+  assert.equal(added.type, 'export')
+  const span = Object.values(added.data.params.trims)[0]
+  assert.ok(span.in > 1.4 && span.out < 3.1 && span.out - span.in > 1.4)
   await browser.close(); mock.close()
   console.log('console/page errors:', errors.length ? errors : 'none')
   if (errors.length) process.exit(2)

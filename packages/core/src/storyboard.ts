@@ -17,6 +17,9 @@ export interface Shot {
   /** video reverse: the frame this shot was read from, and where it starts in the source (s) */
   keyframe?: { assetId: string; mime: string }
   start?: number
+  /** Immutable cut measured on the original video, independent of the editable remake duration. */
+  sourceClip?: { assetId: string; mime: string; in: number; out: number }
+  highlight?: string
 }
 
 export interface Storyboard { title?: string; shots: Shot[] }
@@ -68,6 +71,7 @@ export function normalizeStoryboard(raw: unknown): Storyboard {
       duration: seconds(pick(o, ['duration', 'seconds', 'length', '时长'])),
       imagePrompt,
       videoPrompt: str(pick(o, ['video_prompt', 'videoPrompt', 'i2v_prompt', 'motion', '视频提示词'])) || [visual, camera].filter(Boolean).join('，'),
+      ...(typeof o.highlight === 'string' && o.highlight.trim() ? { highlight: o.highlight.trim().slice(0, 160) } : {}),
     }
   })
   if (shots.every((s) => !s.visual && !s.imagePrompt)) throw new StoryboardParseError('镜头缺少画面描述')
@@ -103,10 +107,11 @@ export function sanitizeEditedStoryboard(raw: unknown, known: Shot[] = []): Stor
   const o = (raw && typeof raw === 'object' ? raw : {}) as { title?: unknown; shots?: unknown }
   if (!Array.isArray(o.shots) || !o.shots.length) throw new StoryboardParseError('分镜里至少要有一个镜头')
   if (o.shots.length > MAX_SHOTS) throw new StoryboardParseError(`分镜最多 ${MAX_SHOTS} 个镜头`)
-  const keyframes = new Map(known.filter((s) => s.keyframe).map((s) => [s.keyframe!.assetId, s.keyframe!]))
   const shots: Shot[] = o.shots.map((item, i) => {
     const x = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>
-    const kf = x.keyframe && typeof x.keyframe === 'object' ? keyframes.get(String((x.keyframe as { assetId?: unknown }).assetId)) : undefined
+    const frameId = (x.keyframe as { assetId?: unknown } | undefined)?.assetId
+    const original = known.find(s => s.keyframe && s.keyframe.assetId === frameId && s.start === x.start)
+    const kf = original?.keyframe
     const d = Number(x.duration)
     return {
       index: i + 1,
@@ -118,7 +123,9 @@ export function sanitizeEditedStoryboard(raw: unknown, known: Shot[] = []): Stor
       imagePrompt: cap(x.imagePrompt),
       videoPrompt: cap(x.videoPrompt),
       ...(kf ? { keyframe: kf } : {}),
-      ...(kf && typeof x.start === 'number' && Number.isFinite(x.start) ? { start: x.start } : {}),
+      ...(original?.start !== undefined ? { start: original.start } : {}),
+      ...(original?.sourceClip ? { sourceClip: original.sourceClip } : {}),
+      ...(original?.highlight ? { highlight: original.highlight } : {}),
     }
   })
   const title = cap(o.title, 200).trim()

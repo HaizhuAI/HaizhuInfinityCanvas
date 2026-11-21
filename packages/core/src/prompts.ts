@@ -46,6 +46,7 @@ export function videoReverseInstruction(durations: number[], lang: ReverseLang =
     '请逐个镜头反推：画面里有什么、景别与镜头运动（根据构图与前后镜头推断）、可直接复用的文生图提示词与图生视频提示词。',
     '保持人物、产品与风格描述在各镜头之间一致：在每个 image_prompt 里重复同一段主体外观描述和风格描述。',
     `image_prompt 与 video_prompt 用${lang === 'en' ? '英文' : '中文'}书写，其余字段用中文。听不到声音，dialogue 一律为空字符串。`,
+    '从这些关键帧里挑选最多 3 个适合剪短片的不同镜头，只在选中镜头添加 highlight 字段，用一句中文写出能直接看到的推荐依据，例如清楚的操作步骤或结果对比。没有合适镜头可以不选。不要推断观众反馈或口播内容。',
     '只输出一个 JSON 对象，不要解释、不要 Markdown 代码块：',
     `{"title": "这段视频的标题", "shots": [{"title": "镜头小标题", "visual": "画面内容", "camera": "景别与运镜", "dialogue": "", "image_prompt": "…", "video_prompt": "…"}]}，shots 恰好 ${n} 个，顺序与关键帧一致。`,
   ].join('\n')

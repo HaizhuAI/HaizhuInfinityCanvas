@@ -18,7 +18,7 @@ const SPEEDS = [0.8, 0.9, 1, 1.1, 1.25, 1.5]
 const ZERO_POS = { x: 0, y: 0 }
 /** node types that have a parameters section */
 const HAS_PARAMS = new Set(['image-gen', 'video-gen', 'tts', 'director', 'image-reverse', 'video-reverse', 'export', 'vlm', 'llm'])
-const EXPORT_SIZES: [string, string][] = [['', '跟随第一个片段'], ['1920x1080', '1080p 横屏 16:9'], ['1080x1920', '1080p 竖屏 9:16'], ['1080x1080', '1080 方形 1:1'], ['1280x720', '720p 横屏']]
+const EXPORT_SIZES: [string, string][] = [['', '跟随第一个片段'], ['1920x1080', '1080p 横屏 16:9'], ['1080x1920', '1080p 竖屏 9:16'], ['1080x1080', '1080 方形 1:1'], ['1280x720', '720p 横屏'], ['720x1280', '720p 竖屏 9:16']]
 
 function Seg<T extends string | number>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
   return (

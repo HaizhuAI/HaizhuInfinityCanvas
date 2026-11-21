@@ -345,6 +345,7 @@ export class Engine {
     const p = n.data.profileId ? (this.profileCatalog ?? this.store).getProfile(n.data.profileId) : undefined
     const material = {
       type: n.type,
+      ...(n.type === 'video-reverse' || n.type === 'export' ? { cutFormat: 2 } : {}),
       // how batches are combined decides which entries run, never what one entry makes
       data: { text: n.data.text, params: withoutBatchJoin(n.data.params), assetId: n.data.assetId, profileId: n.data.profileId },
       profile: p ? { adapter: p.adapter, endpoint: p.endpoint, model: p.model, defaults: p.defaults, updatedAt: p.updatedAt, plugin: (p.adapter === 'comfyui' || p.adapter === 'custom-http') ? resolveProfilePlugin(p, this.plugins) : undefined } : null,
