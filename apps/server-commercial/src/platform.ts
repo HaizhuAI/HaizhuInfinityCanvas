@@ -4,14 +4,22 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite'
 import {
+  BUILTIN_GATEWAYS,
+  BUILTIN_MODEL_CATALOG,
+  computeTokenCredits,
+  formatCreditAmount,
+  isPreferredTextModel,
+  OFFICIAL_PRICE_MULTIPLIER,
+  roundCredits,
   validateProfileInput,
   type AdapterId,
+  type BillingMode,
   type ModelKind,
   type ModelProfile,
   type ModelProfileInput,
   type ModelProfilePublic,
 } from '@hzc/core'
-import { NodeError, type EngineBillingHooks, type EngineCallBillingContext, type ProfileCatalog, type SecretBox } from '@hzc/server'
+import { NodeError, type ChatTokenUsage, type EngineBillingHooks, type EngineCallBillingContext, type ProfileCatalog, type SecretBox } from '@hzc/server'
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')
 
@@ -29,7 +37,10 @@ export interface PlatformModelAdminView {
   endpoint: string
   model: string
   defaults: Record<string, unknown>
+  billingMode: BillingMode
   creditCost: number
+  inputCreditPerM: number
+  outputCreditPerM: number
   enabled: boolean
   hasKey: boolean
   createdAt: string
@@ -43,7 +54,10 @@ export interface PlatformModelInput {
   endpoint: string
   model: string
   defaults?: Record<string, unknown>
+  billingMode?: BillingMode
   creditCost?: number
+  inputCreditPerM?: number
+  outputCreditPerM?: number
   enabled?: boolean
   apiKey?: string
 }
@@ -121,7 +135,10 @@ export class PlatformStore implements ProfileCatalog {
         endpoint TEXT NOT NULL,
         model TEXT NOT NULL,
         defaults TEXT NOT NULL,
-        credit_cost INTEGER NOT NULL DEFAULT 1,
+        billing_mode TEXT NOT NULL DEFAULT 'per_call',
+        credit_cost REAL NOT NULL DEFAULT 1,
+        input_credit_per_m REAL NOT NULL DEFAULT 0,
+        output_credit_per_m REAL NOT NULL DEFAULT 0,
         enabled INTEGER NOT NULL DEFAULT 1,
         secret TEXT,
         created_at TEXT NOT NULL,
@@ -130,17 +147,17 @@ export class PlatformStore implements ProfileCatalog {
 
       CREATE TABLE IF NOT EXISTS wallets (
         user_id TEXT PRIMARY KEY,
-        balance INTEGER NOT NULL DEFAULT 0,
-        total_recharged INTEGER NOT NULL DEFAULT 0,
-        total_spent INTEGER NOT NULL DEFAULT 0,
+        balance REAL NOT NULL DEFAULT 0,
+        total_recharged REAL NOT NULL DEFAULT 0,
+        total_spent REAL NOT NULL DEFAULT 0,
         updated_at TEXT NOT NULL
       );
 
       CREATE TABLE IF NOT EXISTS credit_ledger (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
-        delta INTEGER NOT NULL,
-        balance_after INTEGER NOT NULL,
+        delta REAL NOT NULL,
+        balance_after REAL NOT NULL,
         kind TEXT NOT NULL,
         ref_id TEXT,
         note TEXT,
@@ -172,13 +189,17 @@ export class PlatformStore implements ProfileCatalog {
       CREATE TABLE IF NOT EXISTS payment_orders (
         order_id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
-        credits INTEGER NOT NULL,
+        credits REAL NOT NULL,
         amount_cents INTEGER,
         currency TEXT,
         provider TEXT,
         created_at TEXT NOT NULL
       );
     `)
+    const pCols = (this.db.prepare('PRAGMA table_info(platform_profiles)').all() as { name: string }[]).map((c) => c.name)
+    if (!pCols.includes('billing_mode')) this.db.exec("ALTER TABLE platform_profiles ADD COLUMN billing_mode TEXT NOT NULL DEFAULT 'per_call'")
+    if (!pCols.includes('input_credit_per_m')) this.db.exec('ALTER TABLE platform_profiles ADD COLUMN input_credit_per_m REAL NOT NULL DEFAULT 0')
+    if (!pCols.includes('output_credit_per_m')) this.db.exec('ALTER TABLE platform_profiles ADD COLUMN output_credit_per_m REAL NOT NULL DEFAULT 0')
   }
 
   // ---------- platform settings
@@ -215,8 +236,11 @@ export class PlatformStore implements ProfileCatalog {
   }
 
   // ---------- platform models & upstream API keys (admin-managed, sealed from ordinary users)
-  private rowToProfile(r: Record<string, unknown>): ModelProfile & { enabled: boolean; creditCost: number } {
-    const creditCost = Math.max(0, Number(r.credit_cost ?? 0))
+  private rowToProfile(r: Record<string, unknown>): ModelProfile & { enabled: boolean; billingMode: BillingMode; creditCost: number; inputCreditPerM: number; outputCreditPerM: number } {
+    const billingMode: BillingMode = r.billing_mode === 'per_token' ? 'per_token' : 'per_call'
+    const creditCost = roundCredits(Math.max(0, Number(r.credit_cost ?? 0)))
+    const inputCreditPerM = roundCredits(Math.max(0, Number(r.input_credit_per_m ?? 0)))
+    const outputCreditPerM = roundCredits(Math.max(0, Number(r.output_credit_per_m ?? 0)))
     return {
       id: String(r.id),
       name: String(r.name),
@@ -226,15 +250,25 @@ export class PlatformStore implements ProfileCatalog {
       secretRef: r.secret ? 'sealed' : '',
       model: String(r.model),
       defaults: JSON.parse(String(r.defaults ?? '{}')) as Record<string, unknown>,
-      cost: { amount: creditCost, currency: 'CREDITS' },
+      cost: {
+        amount: creditCost,
+        currency: 'CREDITS',
+        billingMode,
+        ...(billingMode === 'per_token' ? { inputPerM: inputCreditPerM, outputPerM: outputCreditPerM } : {}),
+        multiplier: OFFICIAL_PRICE_MULTIPLIER,
+      },
       enabled: !!r.enabled,
+      billingMode,
       creditCost,
+      inputCreditPerM,
+      outputCreditPerM,
       createdAt: String(r.created_at),
       updatedAt: String(r.updated_at),
     }
   }
 
   private rowToAdminView(r: Record<string, unknown>): PlatformModelAdminView {
+    const billingMode: BillingMode = r.billing_mode === 'per_token' ? 'per_token' : 'per_call'
     return {
       id: String(r.id),
       name: String(r.name),
@@ -243,7 +277,10 @@ export class PlatformStore implements ProfileCatalog {
       endpoint: String(r.endpoint),
       model: String(r.model),
       defaults: JSON.parse(String(r.defaults ?? '{}')) as Record<string, unknown>,
-      creditCost: Math.max(0, Number(r.credit_cost ?? 0)),
+      billingMode,
+      creditCost: roundCredits(Math.max(0, Number(r.credit_cost ?? 0))),
+      inputCreditPerM: roundCredits(Math.max(0, Number(r.input_credit_per_m ?? 0))),
+      outputCreditPerM: roundCredits(Math.max(0, Number(r.output_credit_per_m ?? 0))),
       enabled: !!r.enabled,
       hasKey: !!r.secret,
       createdAt: String(r.created_at),
@@ -254,27 +291,35 @@ export class PlatformStore implements ProfileCatalog {
   /** Public catalog shown to signed-in commercial users: upstream endpoints and keys are NEVER exposed. */
   listPublicProfiles(): ModelProfilePublic[] {
     const rows = this.db.prepare('SELECT * FROM platform_profiles WHERE enabled = 1 ORDER BY created_at ASC').all() as Record<string, unknown>[]
-    return rows.map((r) => {
-      const p = this.rowToProfile(r)
-      return {
-        id: p.id,
-        name: p.name,
-        kind: p.kind,
-        adapter: p.adapter,
-        endpoint: '', // masked in commercial closed mode
-        model: p.model,
-        defaults: Object.fromEntries(Object.entries(p.defaults).filter(([k]) => !k.startsWith('_'))),
-        cost: p.cost,
-        hasKey: true,
-        createdAt: p.createdAt,
-        updatedAt: p.updatedAt,
-      }
+    const full = rows.map((r) => this.rowToProfile(r)).sort((a, b) => {
+      const pa = isPreferredTextModel(a) ? 0 : 1
+      const pb = isPreferredTextModel(b) ? 0 : 1
+      if (pa !== pb && a.kind === b.kind) return pa - pb
+      return 0
     })
+    return full.map((p) => ({
+      id: p.id,
+      name: p.name,
+      kind: p.kind,
+      adapter: p.adapter,
+      endpoint: '', // masked in commercial closed mode
+      model: p.model,
+      defaults: Object.fromEntries(Object.entries(p.defaults).filter(([k]) => !k.startsWith('_'))),
+      cost: p.cost,
+      hasKey: true,
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt,
+    }))
   }
 
   listAdminModels(): PlatformModelAdminView[] {
     const rows = this.db.prepare('SELECT * FROM platform_profiles ORDER BY created_at ASC').all() as Record<string, unknown>[]
-    return rows.map((r) => this.rowToAdminView(r))
+    return rows.map((r) => this.rowToAdminView(r)).sort((a, b) => {
+      const pa = isPreferredTextModel(a) ? 0 : 1
+      const pb = isPreferredTextModel(b) ? 0 : 1
+      if (pa !== pb && a.kind === b.kind) return pa - pb
+      return 0
+    })
   }
 
   getAdminModel(id: string): PlatformModelAdminView | undefined {
@@ -285,7 +330,7 @@ export class PlatformStore implements ProfileCatalog {
   getProfile(id: string): ModelProfile | undefined {
     const r = this.db.prepare('SELECT * FROM platform_profiles WHERE id = ? AND enabled = 1').get(id) as Record<string, unknown> | undefined
     if (!r) return undefined
-    const { enabled: _e, creditCost: _c, ...prof } = this.rowToProfile(r)
+    const { enabled: _e, billingMode: _bm, creditCost: _c, inputCreditPerM: _im, outputCreditPerM: _om, ...prof } = this.rowToProfile(r)
     return prof
   }
 
@@ -300,18 +345,36 @@ export class PlatformStore implements ProfileCatalog {
 
   createModel(raw: unknown): PlatformModelAdminView {
     const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-    const creditCost = o.creditCost === undefined ? 1 : Number(o.creditCost)
-    if (!Number.isInteger(creditCost) || creditCost < 0 || creditCost > 100_000) {
-      throw new PlatformError('单次调用算力积分（creditCost）必须是 0 到 100,000 的整数')
+    const kind = o.kind as ModelKind
+    const billingMode: BillingMode = o.billingMode === 'per_token'
+      ? 'per_token'
+      : o.billingMode === 'per_call'
+        ? 'per_call'
+        : (kind === 'llm' || kind === 'vlm') && (Number(o.inputCreditPerM ?? 0) > 0 || Number(o.outputCreditPerM ?? 0) > 0)
+          ? 'per_token'
+          : 'per_call'
+    const creditCost = o.creditCost === undefined ? 1 : roundCredits(Number(o.creditCost))
+    if (!Number.isFinite(creditCost) || creditCost < 0 || creditCost > 100_000) {
+      throw new PlatformError('单次调用算力积分（creditCost）必须是 0 到 100,000 之间的数值')
+    }
+    const inputCreditPerM = o.inputCreditPerM === undefined ? 0 : roundCredits(Number(o.inputCreditPerM))
+    const outputCreditPerM = o.outputCreditPerM === undefined ? 0 : roundCredits(Number(o.outputCreditPerM))
+    if (!Number.isFinite(inputCreditPerM) || inputCreditPerM < 0 || inputCreditPerM > 1_000_000 || !Number.isFinite(outputCreditPerM) || outputCreditPerM < 0 || outputCreditPerM > 1_000_000) {
+      throw new PlatformError('百万 Token 算力单价必须是 0 到 1,000,000 之间的数值')
     }
     const baseInput: ModelProfileInput = {
       name: String(o.name ?? ''),
-      kind: o.kind as ModelKind,
+      kind,
       adapter: o.adapter as AdapterId,
       endpoint: String(o.endpoint ?? ''),
       model: String(o.model ?? ''),
       defaults: (o.defaults as Record<string, unknown>) ?? {},
-      cost: { amount: creditCost, currency: 'CREDITS' },
+      cost: {
+        amount: creditCost,
+        currency: 'CREDITS',
+        billingMode,
+        ...(billingMode === 'per_token' ? { inputPerM: inputCreditPerM, outputPerM: outputCreditPerM } : {}),
+      },
       ...(typeof o.apiKey === 'string' && o.apiKey ? { apiKey: o.apiKey } : {}),
     }
     const v = validateProfileInput(baseInput)
@@ -322,7 +385,7 @@ export class PlatformStore implements ProfileCatalog {
     const sealed = v.value.apiKey ? this.secrets.encrypt(v.value.apiKey) : null
     const enabled = o.enabled === false ? 0 : 1
     this.db.prepare(
-      'INSERT INTO platform_profiles (id, name, kind, adapter, endpoint, model, defaults, credit_cost, enabled, secret, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+      'INSERT INTO platform_profiles (id, name, kind, adapter, endpoint, model, defaults, billing_mode, credit_cost, input_credit_per_m, output_credit_per_m, enabled, secret, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     ).run(
       id,
       v.value.name,
@@ -331,7 +394,10 @@ export class PlatformStore implements ProfileCatalog {
       v.value.endpoint,
       v.value.model,
       JSON.stringify(v.value.defaults ?? {}),
+      billingMode,
       creditCost,
+      inputCreditPerM,
+      outputCreditPerM,
       enabled,
       sealed,
       now,
@@ -344,9 +410,21 @@ export class PlatformStore implements ProfileCatalog {
     const existing = this.db.prepare('SELECT * FROM platform_profiles WHERE id = ?').get(id) as Record<string, unknown> | undefined
     if (!existing) return undefined
     const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-    const creditCost = o.creditCost === undefined ? Number(existing.credit_cost) : Number(o.creditCost)
-    if (!Number.isInteger(creditCost) || creditCost < 0 || creditCost > 100_000) {
-      throw new PlatformError('单次调用算力积分（creditCost）必须是 0 到 100,000 的整数')
+    const billingMode: BillingMode = o.billingMode === 'per_token'
+      ? 'per_token'
+      : o.billingMode === 'per_call'
+        ? 'per_call'
+        : existing.billing_mode === 'per_token'
+          ? 'per_token'
+          : 'per_call'
+    const creditCost = o.creditCost === undefined ? roundCredits(Number(existing.credit_cost)) : roundCredits(Number(o.creditCost))
+    if (!Number.isFinite(creditCost) || creditCost < 0 || creditCost > 100_000) {
+      throw new PlatformError('单次调用算力积分（creditCost）必须是 0 到 100,000 之间的数值')
+    }
+    const inputCreditPerM = o.inputCreditPerM === undefined ? roundCredits(Number(existing.input_credit_per_m ?? 0)) : roundCredits(Number(o.inputCreditPerM))
+    const outputCreditPerM = o.outputCreditPerM === undefined ? roundCredits(Number(existing.output_credit_per_m ?? 0)) : roundCredits(Number(o.outputCreditPerM))
+    if (!Number.isFinite(inputCreditPerM) || inputCreditPerM < 0 || inputCreditPerM > 1_000_000 || !Number.isFinite(outputCreditPerM) || outputCreditPerM < 0 || outputCreditPerM > 1_000_000) {
+      throw new PlatformError('百万 Token 算力单价必须是 0 到 1,000,000 之间的数值')
     }
     const baseInput: ModelProfileInput = {
       name: typeof o.name === 'string' ? o.name : String(existing.name),
@@ -355,7 +433,12 @@ export class PlatformStore implements ProfileCatalog {
       endpoint: typeof o.endpoint === 'string' ? o.endpoint : String(existing.endpoint),
       model: typeof o.model === 'string' ? o.model : String(existing.model),
       defaults: o.defaults !== undefined ? (o.defaults as Record<string, unknown>) : (JSON.parse(String(existing.defaults ?? '{}')) as Record<string, unknown>),
-      cost: { amount: creditCost, currency: 'CREDITS' },
+      cost: {
+        amount: creditCost,
+        currency: 'CREDITS',
+        billingMode,
+        ...(billingMode === 'per_token' ? { inputPerM: inputCreditPerM, outputPerM: outputCreditPerM } : {}),
+      },
       ...(typeof o.apiKey === 'string' ? { apiKey: o.apiKey } : {}),
     }
     const v = validateProfileInput(baseInput)
@@ -367,7 +450,7 @@ export class PlatformStore implements ProfileCatalog {
     const enabled = o.enabled === undefined ? Number(existing.enabled) : (o.enabled ? 1 : 0)
     const now = new Date().toISOString()
     this.db.prepare(
-      'UPDATE platform_profiles SET name=?, kind=?, adapter=?, endpoint=?, model=?, defaults=?, credit_cost=?, enabled=?, secret=?, updated_at=? WHERE id=?',
+      'UPDATE platform_profiles SET name=?, kind=?, adapter=?, endpoint=?, model=?, defaults=?, billing_mode=?, credit_cost=?, input_credit_per_m=?, output_credit_per_m=?, enabled=?, secret=?, updated_at=? WHERE id=?',
     ).run(
       v.value.name,
       v.value.kind,
@@ -375,13 +458,84 @@ export class PlatformStore implements ProfileCatalog {
       v.value.endpoint,
       v.value.model,
       JSON.stringify(v.value.defaults ?? {}),
+      billingMode,
       creditCost,
+      inputCreditPerM,
+      outputCreditPerM,
       enabled,
       sealed,
       now,
       id,
     )
     return this.getAdminModel(id)
+  }
+
+  /**
+   * Seed built-in image / video / text gateways with 0.1× official pricing (per_call for image/video,
+   * per_token for LLM/VLM, Gemini 3.8 Flash prioritized #1) once per commercial platform database.
+   * Upstream endpoints & keys come strictly from operator environment variables or explicit options (never hardcoded secrets).
+   */
+  seedBuiltinCatalog(opts?: {
+    endpoints?: Partial<Record<'image' | 'video' | 'text', string>>
+    keys?: Partial<Record<'image' | 'video' | 'text', string>>
+  }): number {
+    const versionKey = 'builtin_catalog_v1'
+    if (this.getSetting(versionKey) === '1') return 0
+
+    const endpoints = {
+      image: opts?.endpoints?.image || process.env.HZC_BUILTIN_IMAGE_ENDPOINT || BUILTIN_GATEWAYS.image.endpoint,
+      video: opts?.endpoints?.video || process.env.HZC_BUILTIN_VIDEO_ENDPOINT || BUILTIN_GATEWAYS.video.endpoint,
+      text: opts?.endpoints?.text || process.env.HZC_BUILTIN_TEXT_ENDPOINT || BUILTIN_GATEWAYS.text.endpoint,
+    }
+    const keys = {
+      image: opts?.keys?.image ?? process.env.HZC_BUILTIN_IMAGE_KEY ?? BUILTIN_GATEWAYS.image.defaultKey,
+      video: opts?.keys?.video ?? process.env.HZC_BUILTIN_VIDEO_KEY ?? BUILTIN_GATEWAYS.video.defaultKey,
+      text: opts?.keys?.text ?? process.env.HZC_BUILTIN_TEXT_KEY ?? BUILTIN_GATEWAYS.text.defaultKey,
+    }
+
+    const existing = new Set(
+      this.listAdminModels().map((m) => `${m.kind}|${m.endpoint.replace(/\/+$/, '')}|${m.model}`),
+    )
+    let added = 0
+    const baseMs = Date.now()
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      for (const [idx, item] of BUILTIN_MODEL_CATALOG.entries()) {
+        const ep = endpoints[item.gateway]
+        const sig = `${item.kind}|${ep.replace(/\/+$/, '')}|${item.model}`
+        if (existing.has(sig)) continue
+        const id = randomUUID()
+        const ts = new Date(baseMs + idx).toISOString()
+        const rawKey = keys[item.gateway]
+        const sealed = rawKey ? this.secrets.encrypt(rawKey) : null
+        this.db.prepare(
+          'INSERT INTO platform_profiles (id, name, kind, adapter, endpoint, model, defaults, billing_mode, credit_cost, input_credit_per_m, output_credit_per_m, enabled, secret, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)',
+        ).run(
+          id,
+          item.name,
+          item.kind,
+          item.adapter,
+          ep,
+          item.model,
+          JSON.stringify(item.defaults ?? {}),
+          item.billingMode,
+          roundCredits(item.creditCost),
+          roundCredits(item.inputCreditPerM ?? 0),
+          roundCredits(item.outputCreditPerM ?? 0),
+          sealed,
+          ts,
+          ts,
+        )
+        existing.add(sig)
+        added++
+      }
+      this.setSetting(versionKey, '1')
+      this.db.exec('COMMIT')
+    } catch (e) {
+      this.db.exec('ROLLBACK')
+      throw e
+    }
+    return added
   }
 
   deleteModel(id: string): boolean {
@@ -409,7 +563,7 @@ export class PlatformStore implements ProfileCatalog {
   // ---------- credit wallet & ledger
   getBalance(userId: string): number {
     const r = this.db.prepare('SELECT balance FROM wallets WHERE user_id = ?').get(userId) as { balance: number } | undefined
-    return Number(r?.balance ?? 0)
+    return roundCredits(Number(r?.balance ?? 0))
   }
 
   walletSummary(userId: string): { balance: number; totalRecharged: number; totalSpent: number } {
@@ -417,9 +571,9 @@ export class PlatformStore implements ProfileCatalog {
       | { balance: number; total_recharged: number; total_spent: number }
       | undefined
     return {
-      balance: Number(r?.balance ?? 0),
-      totalRecharged: Number(r?.total_recharged ?? 0),
-      totalSpent: Number(r?.total_spent ?? 0),
+      balance: roundCredits(Number(r?.balance ?? 0)),
+      totalRecharged: roundCredits(Number(r?.total_recharged ?? 0)),
+      totalSpent: roundCredits(Number(r?.total_spent ?? 0)),
     }
   }
 
@@ -435,8 +589,8 @@ export class PlatformStore implements ProfileCatalog {
     return rows.map((r) => ({
       id: String(r.id),
       userId: String(r.user_id),
-      delta: Number(r.delta),
-      balanceAfter: Number(r.balance_after),
+      delta: roundCredits(Number(r.delta)),
+      balanceAfter: roundCredits(Number(r.balance_after)),
       kind: r.kind as LedgerKind,
       refId: r.ref_id ? String(r.ref_id) : undefined,
       note: r.note ? String(r.note) : undefined,
@@ -446,21 +600,22 @@ export class PlatformStore implements ProfileCatalog {
 
   adjustCredits(
     userId: string,
-    delta: number,
+    rawDelta: number,
     kind: LedgerKind,
     opts: { refId?: string; note?: string; allowInsufficient?: boolean } = {},
   ): CreditLedgerEntry {
-    if (!Number.isInteger(delta) || delta === 0) {
-      throw new PlatformError('积分变动值必须是非 0 整数')
+    const delta = roundCredits(rawDelta)
+    if (!Number.isFinite(delta) || delta === 0) {
+      throw new PlatformError('积分变动值必须是非 0 数值')
     }
     this.db.exec('BEGIN IMMEDIATE')
     try {
       const cur = this.walletSummary(userId)
-      const next = cur.balance + delta
+      const next = roundCredits(cur.balance + delta)
       if (next < 0 && !opts.allowInsufficient) {
-        throw new PlatformError(`算力积分不足（需要 ${Math.abs(delta)} 积分，当前余额 ${cur.balance} 积分）`, 402)
+        throw new PlatformError(`算力积分不足（需要 ${formatCreditAmount(Math.abs(delta))} 积分，当前余额 ${formatCreditAmount(cur.balance)} 积分）`, 402)
       }
-      const finalBalance = Math.max(0, next)
+      const finalBalance = roundCredits(Math.max(0, next))
       const rechargedAdd = delta > 0 && kind !== 'run_refund' ? delta : 0
       const spentAdd = delta < 0 ? Math.abs(delta) : (kind === 'run_refund' ? -Math.min(cur.totalSpent, delta) : 0)
       const now = new Date().toISOString()
@@ -470,10 +625,10 @@ export class PlatformStore implements ProfileCatalog {
          VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(user_id) DO UPDATE SET
            balance = excluded.balance,
-           total_recharged = wallets.total_recharged + ?,
-           total_spent = MAX(0, wallets.total_spent + ?),
+           total_recharged = ROUND(wallets.total_recharged + ?, 4),
+           total_spent = MAX(0, ROUND(wallets.total_spent + ?, 4)),
            updated_at = excluded.updated_at`,
-      ).run(userId, finalBalance, rechargedAdd, Math.max(0, spentAdd), now, rechargedAdd, spentAdd)
+      ).run(userId, finalBalance, rechargedAdd, roundCredits(Math.max(0, spentAdd)), now, rechargedAdd, spentAdd)
 
       const entryId = randomUUID()
       this.db.prepare(
@@ -510,19 +665,32 @@ export class PlatformStore implements ProfileCatalog {
     this.db.prepare('DELETE FROM redeem_uses WHERE user_id = ?').run(userId)
   }
 
-  /** Engine & Workbench per-call pre-hold + automatic failure/cancellation refund hooks. */
+  /**
+   * Engine & Workbench dual-mode billing hooks:
+   * - `per_call` (Image & Video): pre-hold exact `creditCost * count` before execution; auto-refund in full on failure/cancellation.
+   * - `per_token` (LLM & VLM Chat): verify positive credit balance upfront, then settle exact `(promptTokens * inputPerM + completionTokens * outputPerM) / 1e6` after completion.
+   */
   billingHooksForUser(userId: string): EngineBillingHooks {
     return {
       beforeCall: (ctx: EngineCallBillingContext) => {
-        const unit = Math.max(0, Math.round(ctx.profile?.cost?.amount ?? 0))
-        const need = unit * Math.max(1, ctx.count)
-        if (need <= 0) return { held: 0 }
+        const c = ctx.profile?.cost
+        const isToken = c?.billingMode === 'per_token' && ((c.inputPerM ?? 0) > 0 || (c.outputPerM ?? 0) > 0)
+        if (isToken) {
+          const bal = this.getBalance(userId)
+          if (bal <= 0) {
+            throw new NodeError('算力积分不足（当前可用余额 0 积分）。可在顶部「积分钱包」兑换充值码或联系管理员充值')
+          }
+          return { mode: 'per_token' as const, held: 0, inputPerM: c!.inputPerM ?? 0, outputPerM: c!.outputPerM ?? 0 }
+        }
+        const unit = roundCredits(Math.max(0, Number(c?.amount ?? 0)))
+        const need = roundCredits(unit * Math.max(1, ctx.count))
+        if (need <= 0) return { mode: 'per_call' as const, held: 0 }
         try {
           this.adjustCredits(userId, -need, 'run_hold', {
             refId: `${ctx.runId}:${ctx.nodeId}`,
-            note: `${ctx.profile?.name ?? ctx.nodeType}${ctx.count > 1 ? ` ×${ctx.count}` : ''} 调用预扣`,
+            note: `${ctx.profile?.name ?? ctx.nodeType}${ctx.count > 1 ? ` ×${ctx.count}` : ''} 按次调用（0.1×官方价）`,
           })
-          return { held: need }
+          return { mode: 'per_call' as const, held: need }
         } catch (e) {
           if (e instanceof PlatformError) {
             throw new NodeError(`${e.message}。可在顶部「积分钱包」兑换充值码或联系管理员充值`)
@@ -530,8 +698,22 @@ export class PlatformStore implements ProfileCatalog {
           throw e
         }
       },
-      afterCall: (ctx) => {
-        const held = (ctx.hold as { held?: number } | undefined)?.held ?? 0
+      afterCall: (ctx: EngineCallBillingContext & { ok: boolean; hold?: unknown; usage?: ChatTokenUsage }) => {
+        const h = (ctx.hold ?? {}) as { mode?: BillingMode; held?: number; inputPerM?: number; outputPerM?: number }
+        if (h.mode === 'per_token') {
+          if (ctx.usage && (ctx.usage.promptTokens > 0 || ctx.usage.completionTokens > 0)) {
+            const spent = computeTokenCredits(ctx.usage, h.inputPerM ?? 0, h.outputPerM ?? 0)
+            if (spent > 0) {
+              this.adjustCredits(userId, -spent, 'run_hold', {
+                refId: `${ctx.runId}:${ctx.nodeId}`,
+                allowInsufficient: true,
+                note: `${ctx.profile?.name ?? ctx.nodeType} · 输入 ${ctx.usage.promptTokens} + 输出 ${ctx.usage.completionTokens} tokens（0.1×官方价）`,
+              })
+            }
+          }
+          return
+        }
+        const held = h.held ?? 0
         if (!ctx.ok && held > 0) {
           this.adjustCredits(userId, held, 'run_refund', {
             refId: `${ctx.runId}:${ctx.nodeId}`,
@@ -740,9 +922,9 @@ export class PlatformStore implements ProfileCatalog {
       models,
       enabledModels,
       activeRedeemCodes: activeCodes,
-      totalBalanceCredits: Number(w.bal),
-      totalRechargedCredits: Number(w.rech),
-      totalSpentCredits: Number(w.spent),
+      totalBalanceCredits: roundCredits(Number(w.bal)),
+      totalRechargedCredits: roundCredits(Number(w.rech)),
+      totalSpentCredits: roundCredits(Number(w.spent)),
       signupBonusCredits: this.signupBonusCredits(),
       allowAgentAccess: this.agentAccessAllowed(),
     }

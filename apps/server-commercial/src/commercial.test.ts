@@ -157,7 +157,7 @@ describe('@hzc/server-commercial enterprise closed edition', () => {
     expect(pubProfiles).toHaveLength(1)
     expect(pubProfiles[0].endpoint).toBe('')
     expect(pubProfiles[0].defaults._internalSecretHint).toBeUndefined()
-    expect(pubProfiles[0].cost).toEqual({ amount: 15, currency: 'CREDITS' })
+    expect(pubProfiles[0].cost).toMatchObject({ amount: 15, currency: 'CREDITS', billingMode: 'per_call' })
 
     // Regular user CANNOT create/modify profiles, skills, or upload packs
     expect((await app.inject({

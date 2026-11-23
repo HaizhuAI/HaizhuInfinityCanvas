@@ -155,8 +155,8 @@ export function installCommercialAdminRoutes(app: FastifyInstance, cfg: Commerci
         return reply.code(404).send({ error: '没有这个账号' })
       }
       const delta = Number(req.body?.delta)
-      if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 10_000_000) {
-        return reply.code(400).send({ error: '请填写非 0 整数积分变动（正数为充值，负数为扣减）' })
+      if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 10_000_000) {
+        return reply.code(400).send({ error: '请填写非 0 积分变动值（正数为充值，负数为扣减）' })
       }
       const note = typeof req.body?.note === 'string' && req.body.note.trim()
         ? req.body.note.trim().slice(0, 120)

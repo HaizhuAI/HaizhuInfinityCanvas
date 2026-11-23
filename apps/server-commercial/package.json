@@ -1,6 +1,6 @@
 {
   "name": "@hzc/server-commercial",
-  "version": "1.0.0-rc.33",
+  "version": "1.0.0-rc.34",
   "private": true,
   "type": "module",
   "description": "Haizhu Infinity Canvas - Enterprise Commercial Closed SaaS Server (Managed API Keys, Credit Ledger, Preset Asset Packs & Skills, Admin Console)",

@@ -569,7 +569,10 @@ export interface PlatformModelAdmin {
   endpoint: string
   model: string
   defaults: Record<string, unknown>
+  billingMode?: 'per_call' | 'per_token'
   creditCost: number
+  inputCreditPerM?: number
+  outputCreditPerM?: number
   enabled: boolean
   hasKey: boolean
   createdAt: string

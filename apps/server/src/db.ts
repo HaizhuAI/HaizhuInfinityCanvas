@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { ModelProfile, ModelProfileInput, ProjectGraph, ResultTag } from '@hzc/core'
-import { EMPTY_GRAPH, isResultTag } from '@hzc/core'
+import { BUILTIN_GATEWAYS, BUILTIN_MODEL_CATALOG, CREDITS_PER_CNY, EMPTY_GRAPH, isPreferredTextModel, isResultTag, OFFICIAL_PRICE_MULTIPLIER, roundCredits } from '@hzc/core'
 import { SecretError, type SecretBox } from './secrets'
 
 /** first image (or video) value anywhere in a node's outputs */
@@ -179,6 +179,9 @@ export class Store {
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS workbench_items_created ON workbench_items (created_at DESC);
+      CREATE TABLE IF NOT EXISTS meta (
+        key TEXT PRIMARY KEY, value TEXT NOT NULL
+      );
       SELECT 1 WHERE (1 = 1
       );
     `)
@@ -416,7 +419,85 @@ export class Store {
   }
 
   listProfiles() {
-    return this.db.prepare('SELECT * FROM profiles ORDER BY created_at').all().map((r) => this.toProfile(r))
+    const list = this.db.prepare('SELECT * FROM profiles ORDER BY created_at').all().map((r) => this.toProfile(r))
+    return list.sort((a, b) => {
+      const pa = isPreferredTextModel(a) ? 0 : 1
+      const pb = isPreferredTextModel(b) ? 0 : 1
+      if (pa !== pb && a.kind === b.kind) return pa - pb
+      return 0
+    })
+  }
+
+  /**
+   * Seed the built-in image / video / text gateways (with 0.1× official CNY pricing and Gemini 3.8 Flash prioritized #1)
+   * once per workspace database. Unit tests keep clean empty stores unless they invoke this explicitly.
+   */
+  seedBuiltinProfiles(opts?: {
+    endpoints?: Partial<Record<'image' | 'video' | 'text', string>>
+    keys?: Partial<Record<'image' | 'video' | 'text', string>>
+  }): number {
+    const versionKey = 'builtin_catalog_v1'
+    const done = this.db.prepare('SELECT value FROM meta WHERE key = ?').get(versionKey) as { value: string } | undefined
+    if (done?.value === '1') return 0
+
+    const endpoints = {
+      image: opts?.endpoints?.image || process.env.HZC_BUILTIN_IMAGE_ENDPOINT || BUILTIN_GATEWAYS.image.endpoint,
+      video: opts?.endpoints?.video || process.env.HZC_BUILTIN_VIDEO_ENDPOINT || BUILTIN_GATEWAYS.video.endpoint,
+      text: opts?.endpoints?.text || process.env.HZC_BUILTIN_TEXT_ENDPOINT || BUILTIN_GATEWAYS.text.endpoint,
+    }
+    const keys = {
+      image: opts?.keys?.image ?? process.env.HZC_BUILTIN_IMAGE_KEY ?? BUILTIN_GATEWAYS.image.defaultKey,
+      video: opts?.keys?.video ?? process.env.HZC_BUILTIN_VIDEO_KEY ?? BUILTIN_GATEWAYS.video.defaultKey,
+      text: opts?.keys?.text ?? process.env.HZC_BUILTIN_TEXT_KEY ?? BUILTIN_GATEWAYS.text.defaultKey,
+    }
+
+    const existing = new Set(
+      this.listProfiles().map((p) => `${p.kind}|${p.endpoint.replace(/\/+$/, '')}|${p.model}`),
+    )
+    let added = 0
+    const baseMs = Date.now()
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      for (const [idx, item] of BUILTIN_MODEL_CATALOG.entries()) {
+        const ep = endpoints[item.gateway]
+        const sig = `${item.kind}|${ep.replace(/\/+$/, '')}|${item.model}`
+        if (existing.has(sig)) continue
+        const id = randomUUID()
+        const ts = new Date(baseMs + idx).toISOString()
+        const cost = {
+          amount: roundCredits(item.creditCost / CREDITS_PER_CNY),
+          currency: 'CNY',
+          billingMode: item.billingMode,
+          ...(item.inputCreditPerM !== undefined ? { inputPerM: roundCredits(item.inputCreditPerM / CREDITS_PER_CNY) } : {}),
+          ...(item.outputCreditPerM !== undefined ? { outputPerM: roundCredits(item.outputCreditPerM / CREDITS_PER_CNY) } : {}),
+          multiplier: OFFICIAL_PRICE_MULTIPLIER,
+        }
+        const rawKey = keys[item.gateway]
+        this.db.prepare(
+          'INSERT INTO profiles (id, name, kind, adapter, endpoint, model, defaults, secret, created_at, updated_at, cost) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        ).run(
+          id,
+          item.name,
+          item.kind,
+          item.adapter,
+          ep,
+          item.model,
+          JSON.stringify(item.defaults ?? {}),
+          rawKey ? this.secrets.encrypt(rawKey) : null,
+          ts,
+          ts,
+          JSON.stringify(cost),
+        )
+        existing.add(sig)
+        added++
+      }
+      this.db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(versionKey, '1')
+      this.db.exec('COMMIT')
+    } catch (e) {
+      this.db.exec('ROLLBACK')
+      throw e
+    }
+    return added
   }
 
   getProfile(id: string) {

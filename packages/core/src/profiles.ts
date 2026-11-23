@@ -76,7 +76,55 @@ export interface ModelProfile {
   updatedAt: string
 }
 
-export interface ProfileCost { amount: number; currency: string }
+export type BillingMode = 'per_call' | 'per_token'
+
+export interface ProfileCost {
+  amount: number
+  currency: string
+  /** 'per_call' (image/video/tts) or 'per_token' (LLM/VLM chat & reasoning) */
+  billingMode?: BillingMode
+  /** Credits or currency units per 1M input tokens when billingMode === 'per_token' */
+  inputPerM?: number
+  /** Credits or currency units per 1M output tokens when billingMode === 'per_token' */
+  outputPerM?: number
+  /** Pricing multiplier relative to official list price (e.g. 0.1 = 10% of official price) */
+  multiplier?: number
+}
+
+export function roundCredits(n: number): number {
+  if (!Number.isFinite(n)) return 0
+  return Math.round(n * 10000) / 10000
+}
+
+export function formatCreditAmount(n: number): string {
+  if (!Number.isFinite(n)) return '0'
+  const r = roundCredits(n)
+  if (Number.isInteger(r)) return String(r)
+  return r.toFixed(4).replace(/\.?0+$/, '')
+}
+
+export function formatProfileCostLabel(cost?: ProfileCost | null): string {
+  if (!cost) return ''
+  const unit = cost.currency === 'CREDITS'
+    ? '积分'
+    : cost.currency === 'CNY'
+      ? '¥'
+      : cost.currency === 'USD'
+        ? '$'
+        : cost.currency
+  const prefix = unit === '¥' || unit === '$' ? unit : ''
+  const suffix = unit === '¥' || unit === '$' ? '' : ` ${unit}`
+  if (cost.billingMode === 'per_token' && ((cost.inputPerM ?? 0) > 0 || (cost.outputPerM ?? 0) > 0)) {
+    return `按 Token · 输入 ${prefix}${formatCreditAmount(cost.inputPerM ?? 0)} / 输出 ${prefix}${formatCreditAmount(cost.outputPerM ?? 0)}${suffix}/百万`
+  }
+  return `${prefix}${formatCreditAmount(cost.amount)}${suffix}/次`
+}
+
+export function isPreferredTextModel(p: { model?: string; defaults?: Record<string, unknown> } | undefined | null): boolean {
+  if (!p) return false
+  if (p.defaults?._priority === 1 || p.defaults?._priority === true) return true
+  return /gemini[-_. ]?3\.8[-_. ]?flash/i.test(p.model ?? '')
+}
 
 /** Shape accepted from the client when creating/updating; `apiKey` is write-only. */
 export interface ModelProfileInput {
@@ -113,7 +161,18 @@ export function validateProfileInput(input: unknown): { ok: true; value: ModelPr
     if (typeof c !== 'object' || typeof c.amount !== 'number' || !Number.isFinite(c.amount) || c.amount < 0)
       return { ok: false, error: 'cost.amount must be a non-negative number' }
     if (typeof c.currency !== 'string' || !/^[A-Za-z¥$€£]{1,8}$/.test(c.currency)) return { ok: false, error: 'cost.currency must be a short currency code, e.g. CNY or USD' }
-    cost = { amount: c.amount, currency: c.currency.toUpperCase() }
+    const billingMode: BillingMode | undefined = c.billingMode === 'per_token' ? 'per_token' : c.billingMode === 'per_call' ? 'per_call' : undefined
+    const inputPerM = typeof c.inputPerM === 'number' && Number.isFinite(c.inputPerM) && c.inputPerM >= 0 ? roundCredits(c.inputPerM) : undefined
+    const outputPerM = typeof c.outputPerM === 'number' && Number.isFinite(c.outputPerM) && c.outputPerM >= 0 ? roundCredits(c.outputPerM) : undefined
+    const multiplier = typeof c.multiplier === 'number' && Number.isFinite(c.multiplier) && c.multiplier > 0 ? c.multiplier : undefined
+    cost = {
+      amount: roundCredits(c.amount),
+      currency: c.currency.toUpperCase(),
+      ...(billingMode ? { billingMode } : {}),
+      ...(inputPerM !== undefined ? { inputPerM } : {}),
+      ...(outputPerM !== undefined ? { outputPerM } : {}),
+      ...(multiplier !== undefined ? { multiplier } : {}),
+    }
   }
   return {
     ok: true,

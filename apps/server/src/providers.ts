@@ -6,11 +6,42 @@ import { attempts, retryDelay, retryError, retryStatus, sleepFor } from './retry
 
 export interface ChatImage { mime: string; base64: string }
 
+export interface ChatTokenUsage {
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  estimated?: boolean
+}
+
 export interface ChatRequest {
   system?: string
   prompt: string
   images?: ChatImage[]
   signal: AbortSignal
+  onUsage?: (usage: ChatTokenUsage) => void
+}
+
+export function estimateChatTokens(req: Pick<ChatRequest, 'system' | 'prompt' | 'images'>, outputText: string): ChatTokenUsage {
+  const inChars = (req.system?.length ?? 0) + req.prompt.length
+  const imgTokens = (req.images?.length ?? 0) * 768
+  const promptTokens = Math.max(1, Math.ceil(inChars / 3.5) + imgTokens)
+  const completionTokens = Math.max(1, Math.ceil(outputText.length / 3.5))
+  return { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens, estimated: true }
+}
+
+export function extractOpenAiUsage(raw: unknown, req: Pick<ChatRequest, 'system' | 'prompt' | 'images'>, outputText: string): ChatTokenUsage {
+  const u = (raw && typeof raw === 'object' ? (raw as { usage?: Record<string, unknown> }).usage : undefined)
+  if (u && typeof u === 'object') {
+    const p = Number(u.prompt_tokens ?? u.input_tokens ?? 0)
+    const c = Number(u.completion_tokens ?? u.output_tokens ?? 0)
+    if (Number.isFinite(p) && Number.isFinite(c) && (p > 0 || c > 0)) {
+      const promptTokens = Math.max(0, Math.round(p))
+      const completionTokens = Math.max(0, Math.round(c))
+      const totalTokens = Math.max(promptTokens + completionTokens, Math.round(Number(u.total_tokens ?? 0) || 0))
+      return { promptTokens, completionTokens, totalTokens }
+    }
+  }
+  return estimateChatTokens(req, outputText)
 }
 
 export type ChatProfile = Pick<ModelProfile, 'adapter' | 'endpoint' | 'model' | 'defaults'>
@@ -80,11 +111,14 @@ export const openaiCompat: ChatAdapter = {
       { ...pickDefaults(profile.defaults), model: profile.model, messages, stream: false },
       apiKey ? { authorization: `Bearer ${apiKey}` } : {},
       req.signal, apiKey,
-    )) as { choices?: { message?: { content?: unknown } }[] }
+    )) as { choices?: { message?: { content?: unknown } }[]; usage?: Record<string, unknown> }
     const c = json.choices?.[0]?.message?.content
-    if (typeof c === 'string') return c
-    if (Array.isArray(c)) return c.map((p) => (typeof p === 'object' && p && 'text' in p ? String((p as { text: unknown }).text) : '')).join('')
-    throw new ProviderError('模型服务响应中没有 choices[0].message.content')
+    let out: string | undefined
+    if (typeof c === 'string') out = c
+    else if (Array.isArray(c)) out = c.map((p) => (typeof p === 'object' && p && 'text' in p ? String((p as { text: unknown }).text) : '')).join('')
+    if (out === undefined) throw new ProviderError('模型服务响应中没有 choices[0].message.content')
+    req.onUsage?.(extractOpenAiUsage(json, req, out))
+    return out
   },
 }
 
@@ -100,9 +134,17 @@ export const ollama: ChatAdapter = {
       joinUrl(base, '/api/chat'),
       { model: profile.model, messages, stream: false, options: pickDefaults(profile.defaults) },
       {}, req.signal,
-    )) as { message?: { content?: string } }
+    )) as { message?: { content?: string }; prompt_eval_count?: number; eval_count?: number }
     if (typeof json.message?.content !== 'string') throw new ProviderError('Ollama 响应中没有 message.content')
-    return json.message.content
+    const out = json.message.content
+    if (typeof json.prompt_eval_count === 'number' || typeof json.eval_count === 'number') {
+      const promptTokens = Math.max(0, Math.round(json.prompt_eval_count ?? 0))
+      const completionTokens = Math.max(0, Math.round(json.eval_count ?? 0))
+      req.onUsage?.({ promptTokens, completionTokens, totalTokens: promptTokens + completionTokens })
+    } else {
+      req.onUsage?.(estimateChatTokens(req, out))
+    }
+    return out
   },
 }
 

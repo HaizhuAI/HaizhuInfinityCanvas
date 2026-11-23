@@ -7,7 +7,7 @@ import {
 import type { AssetStore } from './assets'
 import type { Store } from './db'
 import { handlerFor, NodeError, type HandlerCtx } from './handlers'
-import { ProviderError } from './providers'
+import { ProviderError, type ChatTokenUsage } from './providers'
 import { SecretError } from './secrets'
 import type { SkillStore } from './skills'
 import { resolveProfilePlugin, type PluginStore } from './plugins'
@@ -31,8 +31,8 @@ export interface EngineCallBillingContext {
 export interface EngineBillingHooks {
   /** Called right before a non-cached provider handler runs; throw NodeError to refuse insufficient credits. */
   beforeCall?: (ctx: EngineCallBillingContext) => unknown
-  /** Called after the provider handler settles (`ok: false` triggers automatic refund of held credits). */
-  afterCall?: (ctx: EngineCallBillingContext & { ok: boolean; hold?: unknown }) => void
+  /** Called after the provider handler settles (`ok: false` triggers automatic refund of held credits; `usage` carries LLM/VLM token counts). */
+  afterCall?: (ctx: EngineCallBillingContext & { ok: boolean; hold?: unknown; usage?: ChatTokenUsage }) => void
 }
 
 type Listener = (e: RunEvent) => void
@@ -403,17 +403,27 @@ export class Engine {
       const count = node.type === 'image-gen' || node.type === 'video-gen' ? variationCount(node.data.params?.count) : 1
       const billCtx: EngineCallBillingContext = { runId: run.id, projectId: run.projectId, nodeId: node.id, nodeType: node.type, profile, count }
       const hold = this.billing?.beforeCall ? this.billing.beforeCall(billCtx) : undefined
+      let tokenUsage: ChatTokenUsage | undefined
+      const onTokenUsage = (u: ChatTokenUsage) => {
+        tokenUsage = {
+          promptTokens: (tokenUsage?.promptTokens ?? 0) + u.promptTokens,
+          completionTokens: (tokenUsage?.completionTokens ?? 0) + u.completionTokens,
+          totalTokens: (tokenUsage?.totalTokens ?? 0) + u.totalTokens,
+          ...(u.estimated ? { estimated: true } : {}),
+        }
+      }
       try {
         const out = await handlerFor(node.type)({
           node, inputs, sources, profile,
           apiKey: profile ? catalog.getApiKey(profile.id) : undefined,
           assets: this.assets, signal: run.ctrl.signal, chatAdapter: this.chatAdapter, skills: this.skills, plugins: this.plugins, graph,
+          onTokenUsage,
           job: { store: this.store, projectId: run.projectId, nodeId: node.id, cacheKey: key, force, report, pollDelays: this.pollDelays },
         })
-        this.billing?.afterCall?.({ ...billCtx, ok: true, hold })
+        this.billing?.afterCall?.({ ...billCtx, ok: true, hold, usage: tokenUsage })
         return out
       } catch (err) {
-        try { this.billing?.afterCall?.({ ...billCtx, ok: false, hold }) } catch { /* refund must never mask the provider error */ }
+        try { this.billing?.afterCall?.({ ...billCtx, ok: false, hold, usage: tokenUsage }) } catch { /* refund must never mask the provider error */ }
         throw err
       }
     }

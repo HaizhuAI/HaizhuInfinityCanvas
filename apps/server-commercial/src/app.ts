@@ -14,6 +14,7 @@ import {
   optimizePromptRequest,
   PROMPT_FAMILY_LABEL,
   promptFamily,
+  roundCredits,
   sanitizeEditedStoryboard,
   shotsPromptText,
   StoryboardParseError,
@@ -74,6 +75,7 @@ import {
   type AuthConfig,
   type Backups,
   type CanvasSummary,
+  type ChatTokenUsage,
   type ChatTurn,
   type HandlerCtx,
   type SignupMode,
@@ -519,6 +521,15 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
 
     const ctrl = new AbortController()
     reply.raw.on('close', () => { if (!reply.raw.writableEnded) ctrl.abort() })
+    let usage: ChatTokenUsage | undefined
+    const onUsage = (u: ChatTokenUsage) => {
+      usage = {
+        promptTokens: (usage?.promptTokens ?? 0) + u.promptTokens,
+        completionTokens: (usage?.completionTokens ?? 0) + u.completionTokens,
+        totalTokens: (usage?.totalTokens ?? 0) + u.totalTokens,
+        ...(u.estimated ? { estimated: true } : {}),
+      }
+    }
     try {
       const apiKey = platform.getApiKey(profile.id)
       const res = await runAssistant({
@@ -529,13 +540,14 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
         history,
         canvas,
         signal: ctrl.signal,
+        onUsage,
         skills: ws(req).skills.list().filter((x) => x.kind === 'director').map((x) => x.name),
         kinds: [...new Set(platform.listPublicProfiles().map((p) => p.kind))],
       })
-      billing.afterCall?.({ ...billCtx, ok: true, hold })
+      billing.afterCall?.({ ...billCtx, ok: true, hold, usage })
       return res
     } catch (e) {
-      try { billing.afterCall?.({ ...billCtx, ok: false, hold }) } catch { /* ignore */ }
+      try { billing.afterCall?.({ ...billCtx, ok: false, hold, usage }) } catch { /* ignore */ }
       if (e instanceof SecretError) return reply.code(400).send({ error: e.message })
       if (e instanceof ProviderError) return reply.code(502).send({ error: e.message })
       throw e
@@ -576,15 +588,22 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
 
     const ctrl = new AbortController()
     reply.raw.on('close', () => { if (!reply.raw.writableEnded) ctrl.abort() })
+    let usage: ChatTokenUsage | undefined
     try {
       const apiKey = platform.getApiKey(profile.id)
       const adapter = (opts.chatAdapter ?? ((p) => chatAdapterFor(p.adapter, ws(req).plugins)))(profile)
-      const text = cleanOptimizedPrompt(await adapter.chat(profile, apiKey, { system, prompt: user, images, signal: ctrl.signal }))
+      const text = cleanOptimizedPrompt(await adapter.chat(profile, apiKey, {
+        system,
+        prompt: user,
+        images,
+        signal: ctrl.signal,
+        onUsage: (u) => { usage = u },
+      }))
       if (!text) throw new NodeError('文本模型没有给出改写结果，请重试')
-      billing.afterCall?.({ ...billCtx, ok: true, hold })
+      billing.afterCall?.({ ...billCtx, ok: true, hold, usage })
       return { prompt: text, family, familyLabel: PROMPT_FAMILY_LABEL[family], skill: skill?.name }
     } catch (e) {
-      try { billing.afterCall?.({ ...billCtx, ok: false, hold }) } catch { /* ignore */ }
+      try { billing.afterCall?.({ ...billCtx, ok: false, hold, usage }) } catch { /* ignore */ }
       if (e instanceof NodeError || e instanceof ProviderError) return reply.code(502).send({ error: e.message })
       throw e
     }
@@ -599,9 +618,9 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
     if (nodeIds?.some((id) => !p.graph.nodes.find((n) => n.id === id))) return reply.code(400).send({ error: 'unknown node id' })
 
     const est = w.engine.estimate(p.id, p.graph, { nodeIds, force: req.body?.force === true })
-    const neededCredits = Math.ceil(est.totals.CREDITS ?? 0)
+    const neededCredits = roundCredits(est.totals.CREDITS ?? 0)
     const curBalance = platform.getBalance(req.user!.id)
-    if (neededCredits > curBalance) {
+    if (neededCredits > 0 && (curBalance <= 0 || neededCredits > curBalance)) {
       return reply.code(402).send({
         error: `算力积分不足：本次预计消耗 ${neededCredits} 积分，当前可用余额 ${curBalance} 积分。请点击顶部积分按钮兑换充值码或联系管理员充值。`,
         neededCredits,

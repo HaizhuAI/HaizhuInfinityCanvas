@@ -45,6 +45,8 @@ export interface WorkspaceOptions {
   onRun?: (userId: string) => void
   backupKeep?: number
   backupIntervalMs?: number
+  /** seed built-in model profiles in open multi-user mode (never enabled in commercial mode where PlatformStore manages models) */
+  seedBuiltins?: boolean
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -55,6 +57,9 @@ export function openWorkspace(id: string, dir: string, o: WorkspaceOptions): Wor
   const backups = new Backups(dir, { keep: o.backupKeep, intervalMs: o.backupIntervalMs })
   const recovery = backups.recoverIfDamaged(dbFile)
   const store = new Store(dbFile, o.secrets)
+  if (o.seedBuiltins) {
+    try { store.seedBuiltinProfiles() } catch (e) { console.error('[hzc] failed to seed built-in profiles:', e) }
+  }
   const q = o.quotaBytes
   const assets = new AssetStore(dir, store, { quotaBytes: typeof q === 'function' ? () => q(id) : q, onUsage: o.onStorage && ((b) => o.onStorage!(id, b)) })
   const skills = new SkillStore(o.builtinSkills, dir, o.platformSkillsDir)

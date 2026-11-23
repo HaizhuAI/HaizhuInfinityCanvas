@@ -75,7 +75,13 @@ export function extractMediaUrls(output: unknown): string[] {
  * itself is on the local network (`allowPrivate`). Retried on network errors and 5xx / 429 — the result
  * is already paid for, losing it to a blip would mean paying again.
  */
-export async function downloadToAsset(url: string, assets: AssetStore, want: 'image' | 'video' | 'audio', signal: AbortSignal, opts: { allowPrivate?: boolean } = {}) {
+export async function downloadToAsset(
+  url: string,
+  assets: AssetStore,
+  want: 'image' | 'video' | 'audio',
+  signal: AbortSignal,
+  opts: { allowPrivate?: boolean; apiKey?: string; endpoint?: string } = {},
+) {
   if (url.startsWith('data:')) {
     const m = /^data:([^;,]+)(;base64)?,(.*)$/s.exec(url)
     if (!m) throw new ProviderError('无法解析模型返回的 data URL')
@@ -83,11 +89,21 @@ export async function downloadToAsset(url: string, assets: AssetStore, want: 'im
     return assets.put(bytes, m[1]!.toLowerCase(), `generated.${MIME_EXT[m[1]!.toLowerCase()] ?? 'bin'}`)
   }
   if (!/^https?:\/\//i.test(url)) throw new ProviderError('模型返回了不支持的结果地址')
+  let authOrigin: string | undefined
+  if (opts.apiKey && opts.endpoint) {
+    try { authOrigin = new URL(opts.endpoint).origin } catch { authOrigin = undefined }
+  }
   const tries = attempts('idempotent')
   let res: Awaited<ReturnType<typeof guardedGet>> | undefined
   for (let attempt = 0; ; attempt++) {
     try {
-      res = await guardedGet(url, { signal, maxBytes: MAX_DOWNLOAD, allowPrivate: !!opts.allowPrivate })
+      res = await guardedGet(url, {
+        signal,
+        maxBytes: MAX_DOWNLOAD,
+        allowPrivate: !!opts.allowPrivate,
+        authHeader: opts.apiKey && authOrigin ? `Bearer ${opts.apiKey}` : undefined,
+        authOrigin,
+      })
     } catch (e) {
       if (signal.aborted) throw e
       if (e instanceof NetGuardError) throw new ProviderError(`结果地址被拒绝：${e.message}`)
@@ -121,13 +137,13 @@ const OPENAI_SIZE: Record<string, string> = { '1:1': '1024x1024', '16:9': '1536x
 export function imageRefMode(profile: Pick<ModelProfile, 'model' | 'defaults'>): 'json' | 'edits' {
   const set = profile.defaults?._imageRefs
   if (set === 'json' || set === 'edits') return set
-  return /seedream|seededit|doubao|qwen-image|flux-kontext|nano-banana|gemini/i.test(profile.model) ? 'json' : 'edits'
+  return /seedream|seededit|doubao|qwen-image|flux-kontext|(?:nano[_-]?)?banana|gemini/i.test(profile.model) ? 'json' : 'edits'
 }
 
 /** whether an OpenAI-compatible image model is known to take reference pictures (or its profile says how) */
 export function imageRefsKnown(profile: Pick<ModelProfile, 'model' | 'defaults'>): boolean {
   const set = profile.defaults?._imageRefs
-  return set === 'json' || set === 'edits' || /gpt-image|seedream|seededit|doubao|qwen-image|flux-kontext|nano-banana|gemini/i.test(profile.model)
+  return set === 'json' || set === 'edits' || /gpt[_-]?image|seedream|seededit|doubao|qwen-image|flux-kontext|(?:nano[_-]?)?banana|gemini/i.test(profile.model)
 }
 
 function dataUriToBlob(uri: string): Blob {
@@ -341,7 +357,88 @@ export const fal: AsyncProvider = {
   },
 }
 
-export const ASYNC_PROVIDERS: Record<string, AsyncProvider> = { replicate, fal }
+/**
+ * OpenAI-compatible Videos API (`POST {endpoint}/videos` → `GET {endpoint}/videos/{id}`).
+ * Supports OpenAI `/v1/videos` and compatible async video gateways.
+ */
+export const openaiVideos: AsyncProvider = {
+  input(profile, r) {
+    if (r.want !== 'video') throw new ProviderError('OpenAI 视频任务接口仅用于视频生成')
+    const fullPrompt = r.negative ? `${r.prompt}\n\nAvoid: ${r.negative}` : r.prompt
+    const refs = [
+      ...(r.first ? [r.first] : []),
+      ...(r.last ? [r.last] : []),
+      ...r.images,
+      ...(r.softImages ?? []),
+    ].slice(0, 6)
+    const body: Record<string, unknown> = {
+      ...providerDefaults(profile.defaults),
+      model: profile.model,
+      prompt: fullPrompt,
+    }
+    if (r.duration !== undefined) {
+      body.seconds = r.duration
+      body.duration = r.duration
+    }
+    if (r.aspect) {
+      body.aspect_ratio = r.aspect
+      if (body.size === undefined) body.size = r.aspect
+    }
+    if (r.resolution) body.resolution = r.resolution
+    if (typeof r.audio === 'boolean') body.generate_audio = r.audio
+    if (refs.length) body.images = refs
+    return { ...body, ...r.extra }
+  },
+  async submit(profile, apiKey, input, signal) {
+    if (!profile.endpoint) throw new ProviderError('模型档案未填写接口地址（Endpoint）')
+    const b = profile.endpoint.replace(/\/+$/, '').replace(/\/videos$/, '')
+    const headers: Record<string, string> = {
+      'content-type': 'application/json',
+      ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+    }
+    const r = await call(`${b}/videos`, { method: 'POST', apiKey, headers, body: JSON.stringify(input) }, signal, 'paid')
+    const jobId = r.json?.id ?? r.json?.task_id ?? r.json?.data?.id
+    if (r.status < 200 || r.status >= 300 || !jobId) fail(r.status, r.text)
+    const encoded = encodeURIComponent(String(jobId))
+    return {
+      remoteId: String(jobId),
+      pollUrl: `${b}/videos/${encoded}`,
+      resultUrl: `${b}/videos/${encoded}/content`,
+      cancelUrl: `${b}/videos/${encoded}`,
+    }
+  },
+  async poll(profile, apiKey, job, signal) {
+    const b = profile.endpoint.replace(/\/+$/, '').replace(/\/videos$/, '')
+    const pollUrl = job.pollUrl ?? `${b}/videos/${encodeURIComponent(job.remoteId)}`
+    const headers: Record<string, string> = apiKey ? { authorization: `Bearer ${apiKey}` } : {}
+    const r = await call(pollUrl, { apiKey, headers }, signal, 'idempotent')
+    if (r.status < 200 || r.status >= 300) fail(r.status, r.text)
+    const st = String(r.json?.status ?? r.json?.state ?? '').toLowerCase()
+    if (st === 'completed' || st === 'succeeded' || st === 'success' || st === 'done') {
+      const urls = extractMediaUrls(r.json)
+      const fallbackContent = job.resultUrl ?? `${b}/videos/${encodeURIComponent(job.remoteId)}/content`
+      return { state: 'succeeded', output: urls.length ? { urls } : { url: fallbackContent } }
+    }
+    if (st === 'failed' || st === 'error' || st === 'cancelled' || st === 'canceled') {
+      const msg = r.json?.error?.message ?? r.json?.error?.code ?? r.json?.error ?? r.json?.message ?? st
+      return { state: 'failed', error: typeof msg === 'string' ? msg : JSON.stringify(msg).slice(0, 300) }
+    }
+    const pct = typeof r.json?.progress === 'number' && r.json.progress > 0 ? `生成中 ${Math.round(r.json.progress)}%` : undefined
+    return { state: st === 'queued' || st === 'pending' ? 'queued' : 'running', progress: pct }
+  },
+  async cancel(profile, apiKey, job) {
+    const b = profile.endpoint.replace(/\/+$/, '').replace(/\/videos$/, '')
+    const url = job.cancelUrl ?? `${b}/videos/${encodeURIComponent(job.remoteId)}`
+    const headers: Record<string, string> = apiKey ? { authorization: `Bearer ${apiKey}` } : {}
+    await call(url, { method: 'DELETE', apiKey, headers }, AbortSignal.timeout(15_000)).catch(() => undefined)
+  },
+}
+
+export const ASYNC_PROVIDERS: Record<string, AsyncProvider> = {
+  replicate,
+  fal,
+  'openai-compat': openaiVideos,
+}
 
 /* ------------------------------------------------------------------ job runner */
 

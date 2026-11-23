@@ -7,7 +7,7 @@ import {
   GROUP_TYPE, NODE_TYPE_MAP, MAX_SUBJECT_IMAGES, arrangeNodes, findFreeSpot, type ArrangeKind,
   characterSplitCells, expandCharacterCanvas, isCharacterSplitPreset, placeSplitNodes, subjectOf, subjectRefViews,
   type CharacterCanvasInput, type CharacterSplitPresetId, type RefLook, addCompareVariants, checkConnection,
-  dissolveCompare, groupMembers, isGroup, mergeGraphs, pickCompareWinner, same, type Shot, type Estimate,
+  dissolveCompare, groupMembers, isGroup, isPreferredTextModel, mergeGraphs, pickCompareWinner, same, type Shot, type Estimate,
   type GraphEdge, type GraphNode, type ModelKind, type ModelProfilePublic, type NodeRunState, type NodeVersion,
   type ProjectGraph, type ResultTag, type ServerEdition, type AssetPackSummary, type PluginSummary, withCharacterAnchor,
 } from '@hzc/core'
@@ -32,7 +32,10 @@ export function defaultProfileFor(type: string | undefined, profiles: ModelProfi
   const kind = type ? NODE_TYPE_MAP[type]?.modelKind : undefined
   if (!kind) return undefined
   const ofKind = profiles.filter((p) => p.kind === kind)
-  return (ofKind.find((p) => p.id === lastProfiles()[kind]) ?? ofKind[0])?.id
+  const remembered = ofKind.find((p) => p.id === lastProfiles()[kind])
+  if (remembered) return remembered.id
+  const preferred = ofKind.find((p) => isPreferredTextModel(p))
+  return (preferred ?? ofKind[0])?.id
 }
 function rememberProfile(kind: ModelKind, id: string) {
   try { localStorage.setItem(LAST_PROFILE, JSON.stringify({ ...lastProfiles(), [kind]: id })) } catch { /* ignore */ }

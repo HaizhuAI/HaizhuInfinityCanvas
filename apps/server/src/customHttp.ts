@@ -10,7 +10,7 @@ import type { ConnTestResult } from './conntest'
 import { call, extractMediaUrls, fail, fetchAudio, type AsyncProvider, type GenRequest, type PollResult } from './generation'
 import { checkUrl } from './netguard'
 import { resolveProfilePlugin, type PluginStore } from './plugins'
-import { ProviderError, type ChatAdapter, type ChatProfile, type ChatRequest } from './providers'
+import { extractOpenAiUsage, ProviderError, type ChatAdapter, type ChatProfile, type ChatRequest } from './providers'
 
 function buildPluginUrl(baseEndpoint: string, rawPath: string, auth: PluginAuthSpec | undefined, apiKey?: string): string {
   const base = baseEndpoint.trim().replace(/\/+$/, '')
@@ -180,6 +180,7 @@ export function createCustomHttpChatAdapter(getPlugins?: () => PluginStore | und
       const textVals = readByPath(r.json, plugin.response?.textPath ?? 'choices.0.message.content')
       const out = textVals.map((x) => (typeof x === 'string' ? x : '')).join('').trim()
       if (!out) throw new ProviderError(`插件「${plugin.name}」响应中未找到文本结果`)
+      req.onUsage?.(extractOpenAiUsage(r.json, req, out))
       return out
     },
   }

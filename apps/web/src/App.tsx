@@ -41,7 +41,7 @@ const Projects = lazy(() => import('./Projects').then(({ Projects }) => ({ defau
 const CanvasHistory = lazy(() => import('./CanvasHistory').then(({ CanvasHistory }) => ({ default: CanvasHistory })))
 const Review = lazy(() => import('./Review').then(({ Review }) => ({ default: Review })))
 
-export const APP_VERSION = 'v1.0.0-rc.33'
+export const APP_VERSION = 'v1.0.0-rc.34'
 
 const nodeTypes = {
   ...Object.fromEntries(
@@ -861,8 +861,8 @@ export function App() {
               </>
             )}
             {edition === 'commercial' && (
-              <button className="wallet-pill" onClick={() => s.setWalletOpen(true)} title="算力积分钱包与兑换码充值" data-testid="wallet-button">
-                <Coins size={13} />{creditBalance ?? '—'} 积分
+              <button className="wallet-pill" onClick={() => s.setWalletOpen(true)} title="算力积分钱包（100 积分 = ¥1 · 官方 0.1 倍率）" data-testid="wallet-button">
+                <Coins size={13} />{creditBalance !== undefined && creditBalance !== null ? (Number.isInteger(creditBalance) ? creditBalance : Number(creditBalance.toFixed(4))) : '—'} 积分
               </button>
             )}
             <ThemeToggle />

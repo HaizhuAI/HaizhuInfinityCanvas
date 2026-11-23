@@ -69,6 +69,12 @@ const builtinSkills = process.env.HZC_SKILLS_DIR ?? [resolve(here, 'skills'), re
 const maxParallel = process.env.HZC_MAX_PARALLEL ? Number(process.env.HZC_MAX_PARALLEL) : undefined
 const common = { webDir, accessToken, allowedHosts, hsts: process.env.HZC_HSTS === '1', trustProxy: process.env.HZC_TRUST_PROXY === '1' }
 
+const hasBuiltinEnv = !!(
+  process.env.HZC_BUILTIN_IMAGE_KEY ||
+  process.env.HZC_BUILTIN_VIDEO_KEY ||
+  process.env.HZC_BUILTIN_TEXT_KEY ||
+  process.env.HZC_SEED_BUILTINS === '1'
+)
 let appOpts: AppOptions
 let closeData: () => void
 if (accountsMode) {
@@ -81,6 +87,7 @@ if (accountsMode) {
   const defaultQuotaMb = Number.isFinite(quotaEnv) && quotaEnv > 0 ? quotaEnv : 2048
   const workspaces = new Workspaces(dataDir, {
     secrets: secrets(), builtinSkills, maxParallel, backupKeep: backupOpts.keep, backupIntervalMs: backupOpts.intervalMs,
+    seedBuiltins: hasBuiltinEnv && process.env.HZC_SEED_BUILTINS !== '0',
     // an admin can give one account its own limit; it applies at once
     quotaBytes: (userId) => (accounts.getUser(userId)?.quotaMb ?? defaultQuotaMb) * 1024 * 1024,
     onStorage: (userId, bytes) => accounts.recordStorage(userId, bytes),
@@ -105,6 +112,10 @@ if (accountsMode) {
   const backups = new Backups(dataDir, backupOpts)
   const recovery = backups.recoverIfDamaged(dbFile)
   const store = new Store(dbFile, secrets())
+  if (hasBuiltinEnv && process.env.HZC_SEED_BUILTINS !== '0') {
+    const seeded = store.seedBuiltinProfiles()
+    if (seeded > 0) console.log(`[hzc] seeded ${seeded} built-in model profile(s) (0.1x official pricing, Gemini 3.8 Flash default)`)
+  }
   const stopBackups = backups.schedule(store)
   const assets = new AssetStore(dataDir, store)
   const skills = new SkillStore(builtinSkills, dataDir)

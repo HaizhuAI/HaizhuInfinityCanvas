@@ -11,7 +11,7 @@ export { installPluginRoutes, type PluginRoutesOptions, type PluginRoutesWorkspa
 export { installWorkbenchRoutes, type WorkbenchRoutesOptions, type WorkbenchWorkspace } from './workbench'
 export { Engine, type EngineBillingHooks, type EngineCallBillingContext, type ProfileCatalog, type StartOptions } from './engine'
 export { handlerFor, NodeError, type HandlerCtx } from './handlers'
-export { chatAdapterFor, ProviderError, type ChatAdapter } from './providers'
+export { chatAdapterFor, estimateChatTokens, extractOpenAiUsage, ProviderError, type ChatAdapter, type ChatRequest, type ChatTokenUsage } from './providers'
 export { testConnection } from './conntest'
 export { runAssistant, type CanvasSummary, type ChatTurn } from './assistant'
 export { extractFrame, extractLastFrame, ffmpegInfo, MediaError, withTemp } from './media'

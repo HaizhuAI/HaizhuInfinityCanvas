@@ -238,7 +238,7 @@ describe('video generation (fal queue)', () => {
   })
 
   it('explains that video needs an async adapter', async () => {
-    const p = store.createProject('t', graph('video-gen', prof({ kind: 'video', adapter: 'openai-compat', endpoint: `${M}/v1`, model: 'x' }).id))
+    const p = store.createProject('t', graph('video-gen', prof({ kind: 'video', adapter: 'ollama', endpoint: `${M}/v1`, model: 'x' }).id))
     const { last } = await run(p.id)
     expect(last.get('g').error).toMatch(/replicate 或 fal/)
   })

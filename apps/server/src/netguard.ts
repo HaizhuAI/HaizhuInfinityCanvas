@@ -82,7 +82,7 @@ export interface Downloaded { status: number; headers: Record<string, string>; b
  * GET a URL with the guard applied to every connection and redirect (up to 5).
  * Refuses bodies over `maxBytes`. Never sends cookies or credentials.
  */
-export function guardedGet(url: string, opts: { signal: AbortSignal; maxBytes: number; allowPrivate: boolean; timeoutMs?: number }): Promise<Downloaded> {
+export function guardedGet(url: string, opts: { signal: AbortSignal; maxBytes: number; allowPrivate: boolean; timeoutMs?: number; authHeader?: string; authOrigin?: string }): Promise<Downloaded> {
   const signal = AbortSignal.any([opts.signal, AbortSignal.timeout(opts.timeoutMs ?? 10 * 60_000)])
   // checks the address each connection really uses, so a name can't resolve differently later
   const guardedLookup = (hostname: string, options: object, cb: (err: Error | null, address: string | LookupAddress[], family?: number) => void) => {
@@ -103,7 +103,11 @@ export function guardedGet(url: string, opts: { signal: AbortSignal; maxBytes: n
     const literal = u.hostname.replace(/^\[|\]$/g, '')
     if (isIP(literal)) { const why = addressBlocked(literal, opts.allowPrivate); if (why) return reject(new NetGuardError(`不允许访问 ${u.hostname}（${why}）`)) }
     const lib = u.protocol === 'https:' ? https : http
-    const req = lib.get(u, { lookup: guardedLookup as never, signal, headers: { 'user-agent': 'HaizhuInfinityCanvas', accept: '*/*' } }, (res) => {
+    const reqHeaders: Record<string, string> = { 'user-agent': 'HaizhuInfinityCanvas', accept: '*/*' }
+    if (opts.authHeader && opts.authOrigin && u.origin === opts.authOrigin) {
+      reqHeaders.authorization = opts.authHeader
+    }
+    const req = lib.get(u, { lookup: guardedLookup as never, signal, headers: reqHeaders }, (res) => {
       const status = res.statusCode ?? 0
       const headers: Record<string, string> = {}
       for (const [k, v] of Object.entries(res.headers)) if (v !== undefined) headers[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : v

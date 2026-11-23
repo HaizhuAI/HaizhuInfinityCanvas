@@ -44,7 +44,7 @@ export function PromptOptimizer(p: OptimizerProps) {
   const promptSkills = skills.filter((x) => x.kind === 'prompt')
   const [prefs, setPrefsState] = useState(loadPrefs)
   const setPrefs = (patch: Partial<Prefs>) => setPrefsState((cur) => { const next = { ...cur, ...patch }; savePrefs(next); return next })
-  const writer = writers.find((x) => x.id === prefs.profileId) ?? writers[0]
+  const writer = writers.find((x) => x.id === prefs.profileId) ?? writers.find((x) => /gemini[-_. ]?3\.8[-_. ]?flash/i.test(x.model)) ?? writers[0]
   const skill = promptSkills.find((x) => x.name === prefs.skill)
   const target = profiles.find((x) => x.id === p.targetProfileId)
   const family = promptFamily({ kind: p.kind, adapter: target?.adapter, model: target?.model })

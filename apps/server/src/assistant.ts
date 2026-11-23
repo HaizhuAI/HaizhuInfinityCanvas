@@ -2,7 +2,7 @@ import {
   ASPECT_RATIOS, NODE_TYPE_MAP, NODE_TYPES, VIDEO_DURATIONS, checkConnection, extractJson,
   type GraphEdge, type ModelKind, type ModelProfile,
 } from '@hzc/core'
-import type { ChatAdapter } from './providers'
+import type { ChatAdapter, ChatTokenUsage } from './providers'
 
 /**
  * Canvas assistant: turns a request ("做一条 5 秒的产品短视频") into a node plan with the user's own
@@ -141,12 +141,13 @@ export function parseAssistant(text: string, canvas: CanvasSummary | undefined, 
 
 export async function runAssistant(o: {
   profile: ModelProfile; apiKey?: string; adapter: ChatAdapter; message: string; history: ChatTurn[]
-  canvas?: CanvasSummary; skills: string[]; kinds: ModelKind[]; signal: AbortSignal
+  canvas?: CanvasSummary; skills: string[]; kinds: ModelKind[]; signal: AbortSignal; onUsage?: (usage: ChatTokenUsage) => void
 }): Promise<AssistantReply> {
   const text = await o.adapter.chat(o.profile, o.apiKey, {
     system: assistantSystem(o.skills, o.kinds),
     prompt: assistantPrompt(o.history, o.message, o.canvas),
     signal: o.signal,
+    onUsage: o.onUsage,
   })
   return parseAssistant(text, o.canvas, o.skills)
 }

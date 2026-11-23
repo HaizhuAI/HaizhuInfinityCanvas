@@ -5,7 +5,7 @@ import {
   timelineOf, timelineOrder, BATCH_PORT, batchContents,
 } from '@hzc/core'
 import type { AssetStore } from './assets'
-import { chatAdapterFor, ProviderError, type ChatAdapter } from './providers'
+import { chatAdapterFor, ProviderError, type ChatAdapter, type ChatTokenUsage } from './providers'
 import type { SkillStore } from './skills'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -43,6 +43,8 @@ export interface HandlerCtx {
   plugins?: PluginStore
   /** the graph being run (positions are used to match voices to clips by canvas row) */
   graph?: ProjectGraph
+  /** token usage reporter for per-token LLM/VLM billing */
+  onTokenUsage?: (usage: ChatTokenUsage) => void
 }
 
 export type Handler = (ctx: HandlerCtx) => Promise<NodeOutputs>
@@ -64,7 +66,7 @@ async function chat(ctx: HandlerCtx, prompt: string, opts: { system?: string; im
   const profile = requireProfile(ctx)
   const adapter = (ctx.chatAdapter ?? ((p) => chatAdapterFor(p.adapter, ctx.plugins)))(profile)
   const images = (opts.imageIds ?? []).map((id) => ctx.assets.readBase64(id))
-  return adapter.chat(profile, ctx.apiKey, { prompt, system: opts.system, images, signal: ctx.signal })
+  return adapter.chat(profile, ctx.apiKey, { prompt, system: opts.system, images, signal: ctx.signal, onUsage: ctx.onTokenUsage })
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
@@ -190,7 +192,7 @@ async function generate(ctx: HandlerCtx, want: Want, media: { image?: string[]; 
   const allowPrivate = await resultsMayBePrivate(profile)
   const assets = []
   for (const u of urls) {
-    try { assets.push(await downloadToAsset(u, ctx.assets, want, ctx.signal, { allowPrivate })) } catch (e) { if (ctx.signal.aborted || urls.length === 1) throw e }
+    try { assets.push(await downloadToAsset(u, ctx.assets, want, ctx.signal, { allowPrivate, apiKey: ctx.apiKey, endpoint: profile.endpoint })) } catch (e) { if (ctx.signal.aborted || urls.length === 1) throw e }
   }
   if (!assets.length) throw new ProviderError(`结果中没有可用的${WANT_LABEL[want]}`)
   // the results are stored: the finished job must not be handed out again

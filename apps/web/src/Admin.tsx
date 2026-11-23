@@ -22,7 +22,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { ADAPTER_LABEL, ADAPTERS, MODEL_KINDS, type AdapterId, type AssetPackSummary, type ModelKind, type PluginSummary } from '@hzc/core'
+import { ADAPTER_LABEL, ADAPTERS, formatCreditAmount, MODEL_KINDS, type AdapterId, type AssetPackSummary, type BillingMode, type ModelKind, type PluginSummary } from '@hzc/core'
 import { KIND_LABEL, Mark } from './icons'
 import {
   admin,
@@ -69,7 +69,10 @@ interface ModelFormState {
   endpoint: string
   model: string
   apiKey: string
+  billingMode: BillingMode
   creditCost: number
+  inputCreditPerM: number
+  outputCreditPerM: number
   enabled: boolean
   defaultsText: string
 }
@@ -81,7 +84,10 @@ const blankModelForm = (): ModelFormState => ({
   endpoint: '',
   model: '',
   apiKey: '',
-  creditCost: 10,
+  billingMode: 'per_call',
+  creditCost: 3,
+  inputCreditPerM: 21.6,
+  outputCreditPerM: 180,
   enabled: true,
   defaultsText: '{}',
 })
@@ -216,7 +222,10 @@ export function Admin() {
       adapter: modelForm.adapter,
       endpoint: modelForm.endpoint,
       model: modelForm.model,
+      billingMode: modelForm.billingMode,
       creditCost: Number(modelForm.creditCost),
+      inputCreditPerM: Number(modelForm.inputCreditPerM),
+      outputCreditPerM: Number(modelForm.outputCreditPerM),
       enabled: modelForm.enabled,
       defaults,
       ...(modelForm.apiKey ? { apiKey: modelForm.apiKey } : {}),
@@ -409,7 +418,7 @@ export function Admin() {
                           <td><span className={`adm-state ${u.disabled ? 'off' : 'on'}`}>{u.disabled ? '已停用' : '正常'}</span></td>
                           {isCommercial && (
                             <td className="mono">
-                              <strong>{bal}</strong> 积分
+                              <strong>{formatCreditAmount(bal)}</strong> 积分
                               <button className="btn xs ghost" style={{ marginLeft: 8 }} onClick={() => setDialog({ kind: 'credits', user: u, currentBalance: bal })} data-testid="admin-credits-btn">
                                 <Coins size={12} />调额
                               </button>
@@ -459,7 +468,7 @@ export function Admin() {
               <button className="btn sm primary" onClick={() => { setModelForm(blankModelForm()); setTestMsg('') }} data-testid="admin-add-model-btn"><Plus />新增平台模型</button>
             </div>
             <p className="adm-meta" style={{ marginBottom: 16 }}>
-              所有上游服务地址与 API 密钥均使用 AES-256-GCM 密封于独立平台库（<code>platform.sqlite</code>），对普通登录用户完全不可见；用户端仅按下方设定的「单次算力积分」扣费调用。
+              所有上游服务地址与 API 密钥均使用 AES-256-GCM 密封于独立平台库（<code>platform.sqlite</code>），对普通登录用户完全不可见；默认全系按<strong>官方价格 0.1 倍率（100 积分 = ¥1）</strong>配置，生图/视频支持<strong>按次计费</strong>，文本/视觉对话支持<strong>按实际消耗 Token 精确计费</strong>。
             </p>
 
             {batchOpen && (
@@ -498,7 +507,20 @@ export function Admin() {
                   <label className="field"><span>上游模型标识（Model ID）</span><input required value={modelForm.model} onChange={(e) => setModelForm({ ...modelForm, model: e.target.value })} placeholder="如：gpt-image-1 / doubao-seedance-2-0" data-testid="adm-m-model" /></label>
                   <label className="field"><span>上游网关 Endpoint</span><input value={modelForm.endpoint} onChange={(e) => setModelForm({ ...modelForm, endpoint: e.target.value })} placeholder="https://api.openai.com/v1" data-testid="adm-m-endpoint" /></label>
                   <label className="field"><span>上游 API Key{modelForm.id ? '（留空保持原密钥不变）' : ''}</span><input type="password" value={modelForm.apiKey} onChange={(e) => setModelForm({ ...modelForm, apiKey: e.target.value })} placeholder="sk-..." data-testid="adm-m-key" /></label>
-                  <label className="field"><span>单次调用算力积分定价</span><input type="number" min={0} max={100000} value={modelForm.creditCost} onChange={(e) => setModelForm({ ...modelForm, creditCost: Number(e.target.value) })} data-testid="adm-m-credits" /></label>
+                  <label className="field"><span>计费模式</span>
+                    <select value={modelForm.billingMode} onChange={(e) => setModelForm({ ...modelForm, billingMode: e.target.value as BillingMode })}>
+                      <option value="per_call">按次计费（生图 / 视频 / 语音）</option>
+                      <option value="per_token">按 Token 计费（LLM / VLM 对话）</option>
+                    </select>
+                  </label>
+                  {modelForm.billingMode === 'per_token' ? (
+                    <>
+                      <label className="field"><span>输入单价（积分 / 百万 Token）</span><input type="number" step="0.01" min={0} max={1000000} value={modelForm.inputCreditPerM} onChange={(e) => setModelForm({ ...modelForm, inputCreditPerM: Number(e.target.value) })} /></label>
+                      <label className="field"><span>输出单价（积分 / 百万 Token）</span><input type="number" step="0.01" min={0} max={1000000} value={modelForm.outputCreditPerM} onChange={(e) => setModelForm({ ...modelForm, outputCreditPerM: Number(e.target.value) })} /></label>
+                    </>
+                  ) : (
+                    <label className="field"><span>单次调用算力积分定价</span><input type="number" step="0.01" min={0} max={100000} value={modelForm.creditCost} onChange={(e) => setModelForm({ ...modelForm, creditCost: Number(e.target.value) })} data-testid="adm-m-credits" /></label>
+                  )}
                   <label className="field"><span>上架状态</span>
                     <select value={modelForm.enabled ? '1' : '0'} onChange={(e) => setModelForm({ ...modelForm, enabled: e.target.value === '1' })}>
                       <option value="1">已上架（用户可见可用）</option>
@@ -540,7 +562,13 @@ export function Admin() {
                     <td><strong>{m.name}</strong><div className="muted" style={{ fontSize: 11.5 }}>{m.endpoint || '默认地址'}</div></td>
                     <td>{KIND_LABEL[m.kind]}</td>
                     <td className="mono">{ADAPTER_LABEL[m.adapter]} · {m.model}</td>
-                    <td className="mono"><strong>{m.creditCost}</strong> 积分/次</td>
+                    <td className="mono">
+                      {m.billingMode === 'per_token' ? (
+                        <><strong>{formatCreditAmount(m.inputCreditPerM ?? 0)} / {formatCreditAmount(m.outputCreditPerM ?? 0)}</strong> 积分/M</>
+                      ) : (
+                        <><strong>{formatCreditAmount(m.creditCost)}</strong> 积分/次</>
+                      )}
+                    </td>
                     <td><span className={`tag${m.hasKey ? ' ok' : ''}`}>{m.hasKey ? '已加密保存' : '未设密钥'}</span></td>
                     <td><span className={`adm-state ${m.enabled ? 'on' : 'off'}`}>{m.enabled ? '已上架' : '已下架'}</span></td>
                     <td className="act">
@@ -561,7 +589,10 @@ export function Admin() {
                           endpoint: m.endpoint,
                           model: m.model,
                           apiKey: '',
+                          billingMode: m.billingMode === 'per_token' ? 'per_token' : 'per_call',
                           creditCost: m.creditCost,
+                          inputCreditPerM: m.inputCreditPerM ?? 0,
+                          outputCreditPerM: m.outputCreditPerM ?? 0,
                           enabled: m.enabled,
                           defaultsText: JSON.stringify(m.defaults ?? {}, null, 2),
                         })}

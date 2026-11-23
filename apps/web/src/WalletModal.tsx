@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Coins, RefreshCw, Sparkles, Ticket, X } from 'lucide-react'
+import { formatCreditAmount } from '@hzc/core'
 import { api, type WalletInfo } from './api'
 import { enterOverlay } from './motion'
 import { useEscape } from './Overlays'
@@ -81,18 +82,18 @@ export function WalletModal() {
         <div className="pane" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
             <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
-              <div className="muted" style={{ fontSize: 12 }}>当前可用积分</div>
+              <div className="muted" style={{ fontSize: 12 }}>当前可用积分（100积分=¥1）</div>
               <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4, color: 'var(--accent)' }} data-testid="wallet-balance">
-                {wallet ? wallet.balance : '—'}
+                {wallet ? formatCreditAmount(wallet.balance) : '—'}
               </div>
             </div>
             <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
               <div className="muted" style={{ fontSize: 12 }}>累计获得</div>
-              <div style={{ fontSize: 18, fontWeight: 600, marginTop: 6 }}>{wallet ? wallet.totalRecharged : '—'}</div>
+              <div style={{ fontSize: 18, fontWeight: 600, marginTop: 6 }}>{wallet ? formatCreditAmount(wallet.totalRecharged) : '—'}</div>
             </div>
             <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
               <div className="muted" style={{ fontSize: 12 }}>累计消耗</div>
-              <div style={{ fontSize: 18, fontWeight: 600, marginTop: 6 }}>{wallet ? wallet.totalSpent : '—'}</div>
+              <div style={{ fontSize: 18, fontWeight: 600, marginTop: 6 }}>{wallet ? formatCreditAmount(wallet.totalSpent) : '—'}</div>
             </div>
           </div>
 
@@ -115,7 +116,7 @@ export function WalletModal() {
 
           <div className="hint" style={{ margin: 0 }}>
             <Sparkles aria-hidden="true" />
-            <span>每次生图或视频调用前自动冻结对应积分；复用画布缓存不扣积分，上游生成失败或中途取消<strong>自动全额退回</strong>。</span>
+            <span>全系模型按<strong>官方价格 0.1 倍率</strong>计费：生图/视频按次扣费（失败或取消<strong>自动全额退回</strong>），文本/视觉对话按实际消耗 Token 精确结算。</span>
           </div>
 
           <div>
@@ -135,10 +136,10 @@ export function WalletModal() {
                           {item.note && <div className="muted" style={{ fontSize: 11.5 }}>{item.note}</div>}
                         </td>
                         <td style={{ padding: '8px 10px', textAlign: 'right', fontFamily: 'var(--mono)', fontWeight: 600, color: item.delta > 0 ? '#22c55e' : 'var(--fg)' }}>
-                          {item.delta > 0 ? `+${item.delta}` : item.delta}
+                          {item.delta > 0 ? `+${formatCreditAmount(item.delta)}` : formatCreditAmount(item.delta)}
                         </td>
                         <td className="muted" style={{ padding: '8px 10px', textAlign: 'right', fontSize: 11.5 }}>
-                          余 {item.balanceAfter}
+                          余 {formatCreditAmount(item.balanceAfter)}
                         </td>
                       </tr>
                     ))}

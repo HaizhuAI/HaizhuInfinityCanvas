@@ -283,7 +283,11 @@ function ProfilesPane({ addKind }: { addKind?: ModelKind }) {
                 <div className="nm">{p.name}</div>
                 <div className="ds">
                   {KIND_LABEL[p.kind]} · {p.adapter} · {p.model}
-                  {p.cost ? ` · ${p.cost.currency === 'CREDITS' ? `${p.cost.amount} 积分` : `${p.cost.currency === 'CNY' ? '¥' : p.cost.currency === 'USD' ? '$' : p.cost.currency + ' '}${p.cost.amount}`}/次` : ''}
+                  {p.cost ? (
+                    p.cost.billingMode === 'per_token' && ((p.cost.inputPerM ?? 0) > 0 || (p.cost.outputPerM ?? 0) > 0)
+                      ? ` · 按Token：输入 ${p.cost.currency === 'CNY' ? '¥' : ''}${p.cost.inputPerM ?? 0} / 输出 ${p.cost.currency === 'CNY' ? '¥' : ''}${p.cost.outputPerM ?? 0}${p.cost.currency === 'CREDITS' ? ' 积分' : ''}/百万`
+                      : ` · ${p.cost.currency === 'CREDITS' ? `${p.cost.amount} 积分` : `${p.cost.currency === 'CNY' ? '¥' : p.cost.currency === 'USD' ? '$' : p.cost.currency + ' '}${p.cost.amount}`}/次`
+                  ) : ''}
                 </div>
               </div>
               <span className={`tag${p.hasKey ? ' ok' : ''}`} data-testid="pcard-key">{edition === 'commercial' ? '官方托管' : (p.hasKey ? '已设置 Key' : '无 Key')}</span>
@@ -931,7 +935,7 @@ function AboutPane() {
     <div className="form">
       <div>
         <h3>Haizhu Infinity Canvas</h3>
-        <div className="muted">面向图像与视频创作者的无限画布。当前版本 v{sys?.version ?? '1.0.0-rc.33'}。</div>
+        <div className="muted">面向图像与视频创作者的无限画布。当前版本 v{sys?.version ?? '1.0.0-rc.34'}。</div>
       </div>
       <div className="field"><span>诊断包（反馈问题时附上）</span>
         <div className="status-line">

@@ -88,6 +88,18 @@ const platformBackups = new Backups(dataDir, { ...backupOpts, prefix: 'platform'
 platformBackups.recoverIfDamaged(join(dataDir, 'platform.sqlite'))
 const secretBox = secrets()
 const platform = new PlatformStore(join(dataDir, 'platform.sqlite'), secretBox)
+const hasBuiltinEnv = !!(
+  process.env.HZC_BUILTIN_IMAGE_KEY ||
+  process.env.HZC_BUILTIN_VIDEO_KEY ||
+  process.env.HZC_BUILTIN_TEXT_KEY ||
+  process.env.HZC_SEED_BUILTINS === '1'
+)
+if (hasBuiltinEnv && process.env.HZC_SEED_BUILTINS !== '0') {
+  const seeded = platform.seedBuiltinCatalog()
+  if (seeded > 0) {
+    console.log(`[hzc-commercial] seeded ${seeded} built-in platform model(s) (0.1x official pricing, Gemini 3.8 Flash default)`)
+  }
+}
 const stopPlatformBackups = platformBackups.schedule(platform)
 
 if (process.env.HZC_SIGNUP_BONUS_CREDITS && platform.getSetting('signup_bonus_credits') === undefined) {
