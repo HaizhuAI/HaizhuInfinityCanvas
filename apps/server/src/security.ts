@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
+import { isIP } from 'node:net'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 
 /**
@@ -23,12 +24,66 @@ export interface SecurityOptions {
   allowedHosts?: string[]
   /** HZC_HSTS=1: send Strict-Transport-Security (only when served over HTTPS) */
   hsts?: boolean
+  /** HZC_TRUST_PROXY=1: trust CF-Connecting-IP / right-most X-Forwarded-For from local loopback proxy only */
+  trustProxy?: boolean
   /** failed token attempts allowed per address within `windowMs` before it is locked out */
   maxFailures?: number
   windowMs?: number
 }
 
 export const LOOPBACK = ['localhost', '127.0.0.1', '::1', '[::1]']
+export const TRUSTED_LOOPBACK_PROXIES = ['127.0.0.1', '::1', '::ffff:127.0.0.1'] as const
+
+function normalizeIp(raw: string): string {
+  const trimmed = raw.trim().replace(/^\[|\]$/g, '')
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(trimmed)
+  return (mapped ? mapped[1]! : trimmed).toLowerCase()
+}
+
+function isLoopbackIp(ip: string): boolean {
+  return ip === '127.0.0.1' || ip === '::1' || ip === ''
+}
+
+/**
+ * Extract the non-spoofable client IP address:
+ * - When `trustProxy` is off or the TCP peer is not a local loopback proxy, forwarded headers are ignored completely.
+ * - Behind a local loopback proxy (`cloudflared` / `nginx` on 127.0.0.1):
+ *   1. Prefer `CF-Connecting-IP` (set authoritatively by Cloudflare Edge; client-supplied headers are stripped at edge).
+ *   2. Otherwise walk `X-Forwarded-For` from RIGHT to LEFT and return the right-most valid non-loopback IP,
+ *      defeating attacker-prepended `X-Forwarded-For: fake_ip` spoofing.
+ *   3. Otherwise accept a valid `X-Real-IP`.
+ */
+export function realClientIp(req: FastifyRequest, trustProxy = false): string {
+  const peerRaw = req.raw?.socket?.remoteAddress ?? ''
+  const peer = normalizeIp(peerRaw)
+  if (!trustProxy || !isLoopbackIp(peer)) {
+    return normalizeIp(peerRaw || req.ip || 'unknown') || 'unknown'
+  }
+
+  const cf = req.headers['cf-connecting-ip']
+  if (typeof cf === 'string' && cf.trim()) {
+    const candidate = normalizeIp(cf.split(',')[0]!)
+    if (isIP(candidate)) return candidate
+  }
+
+  const xff = req.headers['x-forwarded-for']
+  const xffStr = Array.isArray(xff) ? xff.join(',') : typeof xff === 'string' ? xff : ''
+  if (xffStr) {
+    const parts = xffStr.split(',').map((s) => normalizeIp(s)).filter(Boolean)
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const p = parts[i]!
+      if (isIP(p) && !isLoopbackIp(p)) return p
+    }
+  }
+
+  const xri = req.headers['x-real-ip']
+  if (typeof xri === 'string' && xri.trim()) {
+    const candidate = normalizeIp(xri)
+    if (isIP(candidate)) return candidate
+  }
+
+  return normalizeIp(req.ip || peerRaw || 'unknown') || 'unknown'
+}
 
 /** The canvas page: everything from this server; inline style attributes (React, motion) allowed. */
 export const APP_CSP = [
@@ -79,6 +134,52 @@ export class FailureThrottle {
   ok(addr: string) { this.seen.delete(addr) }
 }
 
+/** Bounded-memory sliding-window rate limiter (anti-DoS / burst protection). */
+export class SlidingRateLimiter {
+  private hits = new Map<string, number[]>()
+  constructor(private maxHits: number, private windowMs: number, private cap = 10_000) {}
+
+  consume(key: string, now = Date.now()): { ok: true } | { ok: false; retryAfterSec: number } {
+    const cutoff = now - this.windowMs
+    const prev = this.hits.get(key)
+    const active = prev ? prev.filter((t) => t > cutoff) : []
+    if (active.length >= this.maxHits) {
+      const retryAfterSec = Math.max(1, Math.ceil((active[0]! + this.windowMs - now) / 1000))
+      this.hits.delete(key)
+      this.hits.set(key, active)
+      return { ok: false, retryAfterSec }
+    }
+    active.push(now)
+    this.hits.delete(key)
+    this.hits.set(key, active)
+    if (this.hits.size > this.cap) {
+      this.hits.delete(this.hits.keys().next().value!)
+    }
+    return { ok: true }
+  }
+}
+
+/** Synchronous in-flight concurrency gate (e.g. capping simultaneous large upload buffers in RAM). */
+export class InFlightGate {
+  private current = 0
+  constructor(private readonly maxConcurrent: number) {}
+
+  get active(): number {
+    return this.current
+  }
+
+  tryAcquire(): (() => void) | undefined {
+    if (this.current >= this.maxConcurrent) return undefined
+    this.current++
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      this.current = Math.max(0, this.current - 1)
+    }
+  }
+}
+
 /** /api routes that need no token */
 const PUBLIC_API = new Set(['/api/health'])
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
@@ -115,7 +216,7 @@ export function installSecurity(app: FastifyInstance, opts: SecurityOptions) {
     }
 
     if (!expected || !isApi || (route && PUBLIC_API.has(route))) return
-    const addr = req.ip
+    const addr = realClientIp(req, opts.trustProxy)
     const wait = throttle.lockedFor(addr)
     if (wait) return reply.code(429).header('retry-after', String(wait)).send({ error: `口令错误次数过多，请 ${Math.ceil(wait / 60)} 分钟后再试` })
     const given = req.headers['x-hzc-token'] ?? (req.method === 'GET' && route && TOKEN_IN_QUERY.has(route) ? (req.query as { t?: string })?.t : undefined)

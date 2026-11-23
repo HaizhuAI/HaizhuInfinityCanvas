@@ -18,7 +18,7 @@ import { BundleError, importBundle, isGraph, planBundle } from './bundle'
 import { planResultsZip } from './results'
 import { diagnosticsEntries } from './diagnostics'
 import { ZIP_MAX, ZipError, readZip, zipBuffer, zipChunks } from './zip'
-import { FailureThrottle, LOOPBACK, installSecurity, sameOrigin } from './security'
+import { FailureThrottle, LOOPBACK, realClientIp, TRUSTED_LOOPBACK_PROXIES, installSecurity, sameOrigin } from './security'
 import { AgentAccess, CanvasEditError, hubFor, importDrama } from './agent'
 import { shotsToGraph, splitShots, videoOfNode } from './shots'
 import { AGENT_SKILL } from './agentSkill'
@@ -33,7 +33,7 @@ import { installPluginRoutes } from './pluginRoutes'
 import { installWorkbenchRoutes } from './workbench'
 import type { HandlerCtx } from './handlers'
 
-export const APP_VERSION = '1.0.0-rc.34'
+export const APP_VERSION = '1.0.0-rc.35'
 
 export interface AppOptions {
   /** single-user mode (desktop app, one WebUI): the one workspace. Absent in accounts mode. */
@@ -119,9 +119,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     }
     return single!
   }
-  const app = Fastify({ logger: false, bodyLimit: 20 * 1024 * 1024, trustProxy: !!opts.trustProxy })
-  installSecurity(app, { accessToken: opts.accessToken, allowedHosts: opts.allowedHosts, hsts: opts.hsts })
-  if (opts.accounts) installAuth(app, opts.accounts)
+  const app = Fastify({ logger: false, bodyLimit: 20 * 1024 * 1024, trustProxy: opts.trustProxy ? [...TRUSTED_LOOPBACK_PROXIES] : false })
+  installSecurity(app, { accessToken: opts.accessToken, allowedHosts: opts.allowedHosts, hsts: opts.hsts, trustProxy: !!opts.trustProxy })
+  if (opts.accounts) installAuth(app, { ...opts.accounts, trustProxy: !!opts.trustProxy })
 
   app.get('/api/health', async () => ({ ok: true, name: 'haizhu-infinity-canvas', version: APP_VERSION, edition: 'open' as const, accounts: !!opts.accounts }))
 
@@ -780,7 +780,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     // MCP clients send no Origin; a web page always does — only this site's own pages may (DNS rebinding)
     const origin = req.headers.origin
     if (origin !== undefined && !sameOrigin(origin, req.headers.host, allowedHosts)) return reply.code(403).send(mcpError(-32000, 'cross-site request refused'))
-    const wait = mcpFailures.lockedFor(req.ip)
+    const mcpIp = realClientIp(req, !!opts.trustProxy)
+    const wait = mcpFailures.lockedFor(mcpIp)
     if (wait) return reply.code(429).header('retry-after', String(wait)).send(mcpError(-32000, 'too many wrong keys; try again later'))
     const token = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization ?? ''))?.[1]
     let w: Ws | undefined
@@ -789,12 +790,12 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       if (user) w = opts.accounts.workspaces.get(user.id)
     } else if (opts.agentAccess?.matches(token)) w = single
     if (!w) {
-      if (token) mcpFailures.fail(req.ip)
+      if (token) mcpFailures.fail(mcpIp)
       return reply.code(401).send(mcpError(-32001, opts.agentAccess && !opts.agentAccess.enabled
         ? 'Agent access is off: open Haizhu Infinity Canvas → 设置 → Agent 接入 and allow it'
         : 'Missing or wrong access key (Authorization: Bearer <key> from 设置 → Agent 接入)'))
     }
-    mcpFailures.ok(req.ip)
+    mcpFailures.ok(mcpIp)
     const version = req.headers['mcp-protocol-version']
     if (typeof version === 'string' && !(MCP_PROTOCOLS as readonly string[]).includes(version)) return reply.code(400).send(mcpError(-32600, `Unsupported MCP-Protocol-Version ${version}`))
     const ctx = { store: w.store, assets: w.assets, engine: w.engine, skills: w.skills, packs: w.packs, plugins: w.plugins, version: APP_VERSION, localFiles: !!opts.localFiles }

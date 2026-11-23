@@ -20,14 +20,21 @@ const bin = () => ({ ffmpeg: process.env.HZC_FFMPEG || 'ffmpeg', ffprobe: proces
  * FFmpeg is CPU-heavy: across the whole server (all users of a multi-user deployment) at most
  * HZC_MAX_FFMPEG processes run at once (default: half the CPU cores, 1–4); the rest wait their turn.
  */
-const maxProcs = (() => {
+const maxProcs = () => {
   const n = Number(process.env.HZC_MAX_FFMPEG)
   return Number.isInteger(n) && n >= 1 && n <= 32 ? n : Math.min(4, Math.max(1, Math.floor(availableParallelism() / 2)))
-})()
+}
+const maxQueue = () => {
+  const n = Number(process.env.HZC_MAX_FFMPEG_QUEUE)
+  return Number.isInteger(n) && n >= 1 && n <= 256 ? n : 16
+}
 let procs = 0
 const waiting: (() => void)[] = []
 async function slot(signal?: AbortSignal): Promise<() => void> {
-  if (procs >= maxProcs) {
+  if (procs >= maxProcs()) {
+    if (waiting.length >= maxQueue()) {
+      throw new MediaError('当前视频处理队列繁忙，请稍后再试')
+    }
     await new Promise<void>((resolve, reject) => {
       const go = () => { signal?.removeEventListener('abort', stop); resolve() }
       const stop = () => { const i = waiting.indexOf(go); if (i >= 0) waiting.splice(i, 1); reject(signal!.reason ?? new Error('aborted')) }

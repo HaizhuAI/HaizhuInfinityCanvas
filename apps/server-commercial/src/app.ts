@@ -42,6 +42,7 @@ import {
   hubFor,
   importBundle,
   importDrama,
+  InFlightGate,
   installAuth,
   installPackRoutes,
   installPluginRoutes,
@@ -60,12 +61,15 @@ import {
   ProviderError,
   QuotaError,
   readZip,
+  realClientIp,
   runAssistant,
   sameOrigin,
   SecretError,
   shotsToGraph,
   SkillStore,
+  SlidingRateLimiter,
   splitShots,
+  TRUSTED_LOOPBACK_PROXIES,
   videoOfNode,
   withTemp,
   ZIP_MAX,
@@ -94,16 +98,30 @@ export interface CommercialAppOptions {
   allowedHosts?: string[]
   hsts?: boolean
   trustProxy?: boolean
+  maxUploadMb?: number
+  maxBundleMb?: number
+  maxConcurrentUploads?: number
   skillFetch?: typeof fetch
   paymentWebhookSecret?: string
   chatAdapter?: HandlerCtx['chatAdapter']
   pollDelays?: number[]
 }
 
+const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
 export async function buildCommercialApp(opts: CommercialAppOptions): Promise<FastifyInstance> {
   const { platform, platformPacks, platformSkills } = opts
   const platformPlugins = opts.platformPlugins ?? new PluginStore(join(tmpdir(), 'hzc-commercial-plugins-fallback'), { platformDir: join(tmpdir(), 'hzc-commercial-platform-plugins-fallback') })
-  const app = Fastify({ logger: false, bodyLimit: 20 * 1024 * 1024, trustProxy: !!opts.trustProxy })
+  const maxUploadBytes = Math.min(512, Math.max(1, Number(opts.maxUploadMb ?? process.env.HZC_MAX_UPLOAD_MB ?? 64))) * 1024 * 1024
+  const maxBundleBytes = Math.min(512, Math.max(1, Number(opts.maxBundleMb ?? process.env.HZC_MAX_BUNDLE_MB ?? 64))) * 1024 * 1024
+  const maxConcurrentUploads = Math.min(32, Math.max(1, Math.round(Number(opts.maxConcurrentUploads ?? process.env.HZC_MAX_CONCURRENT_UPLOADS ?? 3))))
+  const uploadGate = new InFlightGate(maxConcurrentUploads)
+  const ipWriteLimiter = new SlidingRateLimiter(180, 60_000)
+  const userUploadLimiter = new SlidingRateLimiter(30, 60_000)
+  const userHeavyLimiter = new SlidingRateLimiter(24, 60_000)
+  const sseByUser = new Map<string, number>()
+
+  const app = Fastify({ logger: false, bodyLimit: 16 * 1024 * 1024, trustProxy: opts.trustProxy ? [...TRUSTED_LOOPBACK_PROXIES] : false })
 
   // Preserve raw JSON body on /api/webhooks/payment for exact HMAC-SHA256 verification
   app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (req, body, done) => {
@@ -118,7 +136,7 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
     }
   })
 
-  installSecurity(app, { allowedHosts: opts.allowedHosts, hsts: opts.hsts })
+  installSecurity(app, { allowedHosts: opts.allowedHosts, hsts: opts.hsts, trustProxy: !!opts.trustProxy })
 
   const fallbackSignup: SignupMode =
     opts.accounts.signup === true ? 'open' : opts.accounts.signup === false ? 'closed' : opts.accounts.signup
@@ -129,6 +147,7 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
 
   installAuth(app, {
     ...opts.accounts,
+    trustProxy: !!opts.trustProxy,
     publicRoutes: ['/api/webhooks/payment'],
     onSignup: (u) => platform.grantSignupBonus(u.id),
     onDeleteUser: (uid) => platform.removeUserBilling(uid),
@@ -136,6 +155,66 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
       credits: platform.getBalance(u.id),
       edition: 'commercial' as const,
     }),
+  })
+
+  // Anti-DoS & anti-OOM request guards (runs after auth attaches req.user, before body buffering in preParsing)
+  app.addHook('preParsing', async (req, reply, payload) => {
+    const path = req.url.split('?')[0]!
+    if (!path.startsWith('/api/')) return payload
+
+    if (MUTATING.has(req.method)) {
+      const ip = realClientIp(req, !!opts.trustProxy)
+      const ipCheck = ipWriteLimiter.consume(ip)
+      if (!ipCheck.ok) {
+        return reply.code(429).header('retry-after', String(ipCheck.retryAfterSec)).send({ error: `请求过于频繁，请 ${ipCheck.retryAfterSec} 秒后再试` })
+      }
+    }
+
+    const isBinaryUpload =
+      req.method === 'POST' && (path === '/api/assets' || path === '/api/projects/import' || path === '/api/documents/docx-text')
+    if (isBinaryUpload) {
+      const limitBytes = path === '/api/projects/import' ? maxBundleBytes : path === '/api/documents/docx-text' ? MAX_DOCUMENT_BYTES : maxUploadBytes
+      const declared = Number(req.headers['content-length'] ?? 0)
+      if (declared > limitBytes) {
+        return reply.code(413).send({ error: `上传文件超过上限（最大 ${Math.round(limitBytes / 1024 / 1024)} MB）` })
+      }
+      if (req.user && !req.user.isAdmin) {
+        const upCheck = userUploadLimiter.consume(req.user.id)
+        if (!upCheck.ok) {
+          return reply.code(429).header('retry-after', String(upCheck.retryAfterSec)).send({ error: `上传过于频繁，请 ${upCheck.retryAfterSec} 秒后再试` })
+        }
+      }
+      const release = uploadGate.tryAcquire()
+      if (!release) {
+        return reply.code(429).header('retry-after', '3').send({ error: '当前服务器上传通道繁忙，请几秒后重试' })
+      }
+      ;(req as FastifyRequest & { _releaseUpload?: () => void })._releaseUpload = release
+      req.raw.once('close', release)
+    }
+
+    const routeUrl = req.routeOptions?.url ?? ''
+    const isHeavy =
+      req.method === 'POST' &&
+      (routeUrl === '/api/workbench/generate' ||
+        routeUrl === '/api/projects/:id/run' ||
+        routeUrl === '/api/assistant' ||
+        routeUrl === '/api/prompt/optimize' ||
+        routeUrl === '/api/assets/:id/frame' ||
+        routeUrl === '/api/projects/:id/split-shots')
+    if (isHeavy && req.user && !req.user.isAdmin) {
+      const hvCheck = userHeavyLimiter.consume(req.user.id)
+      if (!hvCheck.ok) {
+        return reply.code(429).header('retry-after', String(hvCheck.retryAfterSec)).send({ error: `创作或处理提交过快，请 ${hvCheck.retryAfterSec} 秒后再试` })
+      }
+    }
+    return payload
+  })
+
+  app.addHook('onResponse', async (req) => {
+    ;(req as FastifyRequest & { _releaseUpload?: () => void })._releaseUpload?.()
+  })
+  app.addHook('onError', async (req) => {
+    ;(req as FastifyRequest & { _releaseUpload?: () => void })._releaseUpload?.()
   })
 
   installCommercialAdminRoutes(app, {
@@ -420,8 +499,8 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
     return reply.send(Readable.from(zipChunks(plan.entries())))
   })
 
-  app.addContentTypeParser(['application/zip', 'application/x-zip-compressed'], { parseAs: 'buffer', bodyLimit: BUNDLE_LIMIT }, (_req, body, done) => done(null, body))
-  app.post('/api/projects/import', { bodyLimit: BUNDLE_LIMIT }, async (req, reply) => {
+  app.addContentTypeParser(['application/zip', 'application/x-zip-compressed'], { parseAs: 'buffer', bodyLimit: maxBundleBytes }, (_req, body, done) => done(null, body))
+  app.post('/api/projects/import', { bodyLimit: maxBundleBytes }, async (req, reply) => {
     if (!Buffer.isBuffer(req.body) || !req.body.length) return reply.code(400).send({ error: '请上传 .hzc 项目包' })
     try {
       return reply.code(201).send(importBundle(ws(req).store, ws(req).assets, req.body))
@@ -433,9 +512,9 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
     }
   })
 
-  // ---- media assets
-  app.addContentTypeParser(/^(image|video|audio)\//, { parseAs: 'buffer', bodyLimit: 512 * 1024 * 1024 }, (_req, body, done) => done(null, body))
-  app.post('/api/assets', { bodyLimit: 512 * 1024 * 1024 }, async (req, reply) => {
+  // ---- media assets (bounded to maxUploadBytes, default 64 MB, to prevent container OOM)
+  app.addContentTypeParser(/^(image|video|audio)\//, { parseAs: 'buffer', bodyLimit: maxUploadBytes }, (_req, body, done) => done(null, body))
+  app.post('/api/assets', { bodyLimit: maxUploadBytes }, async (req, reply) => {
     const mime = String(req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
     if (!/^(image|video|audio)\//.test(mime)) return reply.code(415).send({ error: `unsupported media type: ${mime}` })
     if (!Buffer.isBuffer(req.body) || req.body.length === 0) return reply.code(400).send({ error: 'empty upload' })
@@ -649,7 +728,26 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
   app.post<{ Params: { id: string } }>('/api/runs/:id/cancel', async (req, reply) =>
     ws(req).engine.cancel(req.params.id) ? reply.code(202).send({ ok: true }) : reply.code(404).send({ error: 'no active run' }))
 
+  const acquireSseSlot = (uid: string): (() => void) | undefined => {
+    const cur = sseByUser.get(uid) ?? 0
+    if (cur >= 8) return undefined
+    sseByUser.set(uid, cur + 1)
+    let closed = false
+    return () => {
+      if (closed) return
+      closed = true
+      const next = (sseByUser.get(uid) ?? 1) - 1
+      if (next <= 0) sseByUser.delete(uid)
+      else sseByUser.set(uid, next)
+    }
+  }
+
   app.get<{ Params: { id: string } }>('/api/runs/:id/events', (req, reply) => {
+    const releaseSse = acquireSseSlot(req.user!.id)
+    if (!releaseSse) {
+      void reply.code(429).send({ error: '同时打开的实时连接过多，请关闭多余标签页后再试' })
+      return
+    }
     reply.hijack()
     const res = reply.raw
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' })
@@ -658,12 +756,12 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
     let ended = false
     unsubscribe = ws(req).engine.subscribe(req.params.id, (e) => {
       send(e)
-      if (e.kind === 'run-end') { ended = true; res.end(); unsubscribe?.() }
+      if (e.kind === 'run-end') { ended = true; releaseSse(); res.end(); unsubscribe?.() }
     })
-    if (!unsubscribe) { send({ kind: 'run-end', runId: req.params.id, status: 'error' }); res.end(); return }
+    if (!unsubscribe) { send({ kind: 'run-end', runId: req.params.id, status: 'error' }); releaseSse(); res.end(); return }
     if (ended) return
     const ping = setInterval(() => res.write(': ping\n\n'), 15_000)
-    res.on('close', () => { clearInterval(ping); unsubscribe?.() })
+    res.on('close', () => { clearInterval(ping); unsubscribe?.(); releaseSse() })
   })
 
   app.post<{ Params: { id: string }; Body: { files?: unknown; protocol?: unknown } }>('/api/projects/:id/import-drama', async (req, reply) => {
@@ -703,6 +801,11 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
   })
 
   app.get('/api/events', (req, reply) => {
+    const releaseSse = acquireSseSlot(req.user!.id)
+    if (!releaseSse) {
+      void reply.code(429).send({ error: '同时打开的实时连接过多，请关闭多余标签页后再试' })
+      return
+    }
     const { store } = ws(req)
     reply.hijack()
     const res = reply.raw
@@ -710,7 +813,7 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
     res.write(': ok\n\n')
     const off = hubFor(store).on((e) => res.write(`data: ${JSON.stringify(e)}\n\n`))
     const ping = setInterval(() => res.write(': ping\n\n'), 25_000)
-    res.on('close', () => { clearInterval(ping); off() })
+    res.on('close', () => { clearInterval(ping); off(); releaseSse() })
   })
 
   app.get<{ Params: { id: string } }>('/api/projects/:id/outputs', async (req, reply) =>
@@ -785,15 +888,16 @@ export async function buildCommercialApp(opts: CommercialAppOptions): Promise<Fa
     }
     const origin = req.headers.origin
     if (origin !== undefined && !sameOrigin(origin, req.headers.host, allowedHosts)) return reply.code(403).send(mcpError(-32000, 'cross-site request refused'))
-    const wait = mcpFailures.lockedFor(req.ip)
+    const mcpIp = realClientIp(req, !!opts.trustProxy)
+    const wait = mcpFailures.lockedFor(mcpIp)
     if (wait) return reply.code(429).header('retry-after', String(wait)).send(mcpError(-32000, 'too many wrong keys; try again later'))
     const token = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization ?? ''))?.[1]
     const user = opts.accounts.accounts.agentTokenUser(token)
     if (!user) {
-      if (token) mcpFailures.fail(req.ip)
+      if (token) mcpFailures.fail(mcpIp)
       return reply.code(401).send(mcpError(-32001, 'Missing or wrong access key'))
     }
-    mcpFailures.ok(req.ip)
+    mcpFailures.ok(mcpIp)
     const version = req.headers['mcp-protocol-version']
     if (typeof version === 'string' && !(MCP_PROTOCOLS as readonly string[]).includes(version)) return reply.code(400).send(mcpError(-32600, `Unsupported MCP-Protocol-Version ${version}`))
     const w = opts.accounts.workspaces.get(user.id)

@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { AccountError, PASSWORD_MIN, RESET_MINUTES, SESSION_DAYS, checkPassword, isSignupMode, normalizeEmail, type AccountStore, type SignupMode } from './accounts'
 import { resetMail, type Mailer } from './mail'
 import { installAdminRoutes } from './adminRoutes'
-import { FailureThrottle } from './security'
+import { FailureThrottle, realClientIp } from './security'
 import type { Workspaces } from './workspaces'
 
 /**
@@ -29,6 +29,8 @@ export interface AuthConfig {
   defaultQuotaMb?: number
   /** true: cookies only over HTTPS; 'auto' (default): Secure when the request came over HTTPS */
   secureCookies?: boolean | 'auto'
+  /** true when behind a trusted local reverse proxy (Cloudflare Tunnel / Nginx on 127.0.0.1) */
+  trustProxy?: boolean
   publicRoutes?: string[]
   onSignup?: (user: import('./accounts').User) => void
   onDeleteUser?: (userId: string) => void
@@ -93,6 +95,7 @@ export function installAuth(app: FastifyInstance, cfg: AuthConfig) {
   })
 
   const me = (req: FastifyRequest) => ({ id: req.user!.id, email: req.user!.email, createdAt: req.user!.createdAt, isAdmin: req.user!.isAdmin, ...(cfg.extraMe ? cfg.extraMe(req.user!) : {}) })
+  const clientIp = (req: FastifyRequest) => realClientIp(req, cfg.trustProxy)
 
   app.get('/api/auth/config', async () => {
     const mode = signupMode()
@@ -104,9 +107,10 @@ export function installAuth(app: FastifyInstance, cfg: AuthConfig) {
   app.post<{ Body: { email?: unknown; password?: unknown; invite?: unknown } }>('/api/auth/signup', async (req, reply) => {
     const mode = signupMode()
     if (mode === 'closed') return reply.code(403).send({ error: '暂不开放注册，请联系管理员开通账号' })
-    const wait = Math.max(signups.lockedFor(req.ip), signupTries.lockedFor(req.ip))
+    const ip = clientIp(req)
+    const wait = Math.max(signups.lockedFor(ip), signupTries.lockedFor(ip))
     if (wait) return locked(reply, wait, '注册太频繁')
-    signupTries.fail(req.ip)
+    signupTries.fail(ip)
     const invite = typeof req.body?.invite === 'string' ? req.body.invite.trim() : ''
     if (mode === 'invite' && !accounts.inviteUsable(invite)) return reply.code(403).send({ error: invite ? '邀请链接无效、已过期或已用完' : '现在只接受邀请注册，请使用管理员发给你的邀请链接' })
     try {
@@ -118,7 +122,7 @@ export function installAuth(app: FastifyInstance, cfg: AuthConfig) {
       }
       if (adminEmails.has(user.email)) { accounts.setAdmin(user.id, true); user = accounts.getUser(user.id)! }
       try { cfg.onSignup?.(user) } catch { /* bonus credit hook must not block signup */ }
-      signups.fail(req.ip) // counts sign-ups, not failures
+      signups.fail(ip) // counts sign-ups, not failures
       setSession(req, reply, accounts.createSession(user.id, String(req.headers['user-agent'] ?? '')))
       return reply.code(201).send({ email: user.email, createdAt: user.createdAt, isAdmin: user.isAdmin })
     } catch (e) {
@@ -128,16 +132,17 @@ export function installAuth(app: FastifyInstance, cfg: AuthConfig) {
   })
 
   app.post<{ Body: { email?: unknown; password?: unknown } }>('/api/auth/login', async (req, reply) => {
+    const ip = clientIp(req)
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 254) : ''
-    const wait = Math.max(byAddress.lockedFor(req.ip), email ? byEmail.lockedFor(email) : 0)
+    const wait = Math.max(byAddress.lockedFor(ip), email ? byEmail.lockedFor(email) : 0)
     if (wait) return locked(reply, wait, '登录失败次数过多')
     const user = await accounts.authenticate(req.body?.email, req.body?.password)
     if (!user) {
-      byAddress.fail(req.ip)
+      byAddress.fail(ip)
       if (email) byEmail.fail(email)
       return reply.code(401).send({ error: '邮箱或密码不正确' })
     }
-    byAddress.ok(req.ip)
+    byAddress.ok(ip)
     byEmail.ok(email)
     // a fresh session on every sign-in (a session id planted before sign-in is never upgraded)
     accounts.endSession(sessionToken(req))
@@ -152,10 +157,11 @@ export function installAuth(app: FastifyInstance, cfg: AuthConfig) {
   })
 
   app.post<{ Body: { current?: unknown; next?: unknown } }>('/api/auth/password', async (req, reply) => {
-    const wait = byAddress.lockedFor(req.ip)
+    const ip = clientIp(req)
+    const wait = byAddress.lockedFor(ip)
     if (wait) return locked(reply, wait, '密码错误次数过多')
     if (!(await accounts.checkCurrentPassword(req.user!.id, req.body?.current))) {
-      byAddress.fail(req.ip)
+      byAddress.fail(ip)
       return reply.code(400).send({ error: '当前密码不正确' })
     }
     try {
@@ -170,9 +176,10 @@ export function installAuth(app: FastifyInstance, cfg: AuthConfig) {
   // ---- forgot password: a one-use link by mail. The answer never says whether the email has an account.
   app.post<{ Body: { email?: unknown } }>('/api/auth/forgot', async (req, reply) => {
     if (!cfg.mailer) return reply.code(501).send({ error: '这个网站没有配置邮件服务，请联系管理员重置密码' })
-    const wait = forgotByAddress.lockedFor(req.ip)
+    const ip = clientIp(req)
+    const wait = forgotByAddress.lockedFor(ip)
     if (wait) return locked(reply, wait, '请求太频繁')
-    forgotByAddress.fail(req.ip)
+    forgotByAddress.fail(ip)
     let email: string
     try { email = normalizeEmail(req.body?.email) } catch (e) { return reply.code(400).send({ error: (e as Error).message }) }
     const user = accounts.findByEmail(email)
