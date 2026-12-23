@@ -10,7 +10,7 @@
 <p align="center">Windows · macOS · Linux · 网页版 / Docker · 多人网站 · Claude Code（MCP）</p>
 
 <p align="center">
-  <a href="#截图">截图</a> · <a href="#下载与安装">下载与安装</a> · <a href="./docs/03-guide/canvas-basics.md">使用指南</a> · <a href="./CHANGELOG.md">更新记录</a> · <a href="#english">English</a>
+  <a href="#截图">截图</a> · <a href="#下载与安装">下载与安装</a> · <a href="#交流群">交流群</a> · <a href="./docs/03-guide/canvas-basics.md">使用指南</a> · <a href="./CHANGELOG.md">更新记录</a> · <a href="#english">English</a>
 </p>
 
 <p align="center"><img src="docs/images/pipeline.webp" alt="画布上的一条完整流程：参考图反推、出图、生成视频和配音，右侧是所选节点的属性" width="100%"></p>
@@ -66,6 +66,14 @@
 每个版本附 `SHA256SUMS.txt` 校验文件。
 
 视频反推与导出成片需要系统安装 FFmpeg（应用不内置），见[视频指南](./docs/03-guide/video-and-export.md)。让 Claude Code 操作画布见 [Agent 接入（MCP）](./docs/03-guide/agent-mcp.md)。
+
+## 交流群
+
+QQ交流群：1103140884
+
+<p align="center">
+  <img src="docs/images/qq-group-qr.jpg" alt="QQ 交流群二维码" width="280">
+</p>
 
 ## 核心理念
 
